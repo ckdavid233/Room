@@ -1,0 +1,47 @@
+AFTERLIGHT / WORKSTATION
+
+The following Poly Haven models, photographic textures and panorama are
+released under CC0 1.0 Universal.
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+dining_chair_02.glb
+Dining Chair 02 by James Ray Cock
+https://polyhaven.com/a/dining_chair_02
+
+desk_lamp_arm_01.glb
+Desk Lamp Arm 01. Modeling and texturing by Kuutti Siitonen, rigging by
+Yann Kervran.
+https://polyhaven.com/a/desk_lamp_arm_01
+
+vintage_video_camera.glb
+Vintage Video Camera. Photography and model by Jenelle van Heerden,
+textures by James Ray Cock.
+https://polyhaven.com/a/vintage_video_camera
+
+binder_notebook.glb
+Binder Notebook by DaDrood. The open notebook is included from the
+original open-and-closed pair. Field notes are baked onto the page
+surface using its original mesh UV coordinates.
+https://polyhaven.com/a/binder_notebook
+
+All four models embed the source geometry, 1K diffuse maps, OpenGL normal
+maps and packed occlusion/roughness/metallic maps into standalone glTF
+binary files. The application positions the models in meters.
+
+table_albedo.jpg, table_normal.jpg, table_roughness.jpg
+Wood Cabinet Worn Long, photographed by Dimitrios Savva and processed
+by Rico Cilliers. The 2K diffuse, 1K OpenGL normal and 1K roughness
+maps are rotated to align the timber along the length of the desk.
+https://polyhaven.com/a/wood_cabinet_worn_long
+
+desk_pad.jpg and desk_pad_normal.jpg
+Brown Leather by Rob Tuytel. The photographed grain is dyed charcoal
+green and a perimeter lockstitch is baked into the color map.
+https://polyhaven.com/a/brown_leather
+
+park_contact_sheet.jpg
+Original print layout with six perspective projections of Autumn Park by
+Sergej Majboroda. The HDR exposures were converted to monochrome, given a
+paper border, frame markings and a printing pencil selection.
+https://polyhaven.com/a/autumn_park

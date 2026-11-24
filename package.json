@@ -1,0 +1,16 @@
+{
+  "name": "afterlight-room",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node tools/export-assets.mjs",
+    "build": "pwsh -NoProfile -File tools/build.ps1"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^6.4.1"
+  }
+}

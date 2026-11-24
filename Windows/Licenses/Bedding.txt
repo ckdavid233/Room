@@ -1,0 +1,17 @@
+Bed fabrics and pillow meshes are distributed under CC0 1.0.
+https://polyhaven.com/license
+
+Throw Pillows 01 by Serhii Khromov
+https://polyhaven.com/a/throw_pillows_01
+The two original scanned mesh variants and their tangent-space normal maps
+are redressed and arranged in four different poses.
+
+Rough Linen and Wool Bouclé
+Photographed by colormass, processed by Rico Cilliers.
+https://polyhaven.com/a/rough_linen
+https://polyhaven.com/a/wool_boucle
+Source colour, roughness and OpenGL normal maps from the 1K image sets.
+The asset compiler locally recolours both textiles.
+
+The draped surfaces, cuff, welt and fringe are generated specifically for
+this room. tools/drape_bedding.py bakes the loose and made states.

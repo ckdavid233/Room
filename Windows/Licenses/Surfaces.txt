@@ -1,0 +1,31 @@
+Afterlight — PBR surfaces, skies and mounted artwork
+
+Poly Haven materials and high-dynamic-range panoramas (CC0).
+https://polyhaven.com/a/herringbone_parquet
+https://polyhaven.com/a/grey_plaster_03
+https://polyhaven.com/a/rough_linen
+https://polyhaven.com/a/urban_courtyard_02
+The night plate is a local grade of the same urban_courtyard_02 capture with
+window lighting registered to the photographed facades.
+https://polyhaven.com/license
+
+Wool floor rug adapted from the Metropolitan Museum of Art's Open Access
+photograph of a Star Ushak carpet (accession 08.235, public domain).
+https://www.metmuseum.org/art/collection/search/445364
+
+Mounted photographic print adapted from Ansel Adams, The Tetons and the
+Snake River (1942), US National Archives identifier 519904, public domain.
+https://catalog.archives.gov/id/519904
+
+Hemisphere visibility atlases for walls and flooring were baked from the
+geometry of this room. The scene-specific roughness treatment and tinting
+are generated locally by the authoring tools.
+
+The rain panoramas are derived from the same CC0 urban courtyard. Local
+weather grading preserves its horizon. Rough pavement reflections and the
+rain-darkened foreground are generated in tools/make_wet_courtyard.py.
+Black Walnut Veneer 02 by Jenelle van Heerden (Poly Haven, CC0). The
+console uses its diffuse, OpenGL normal and roughness maps at 2K with
+metre-based cabinet and end-grain UVs.
+https://polyhaven.com/a/black_walnut_veneer_02
+

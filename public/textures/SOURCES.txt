@@ -1,0 +1,16 @@
+AFTERLIGHT ROOM — photographic materials
+
+Oak flooring. Wooden Floor 02 by Poly Haven, CC0. Diffuse (2K), OpenGL
+normal and roughness (1K). https://polyhaven.com/a/wooden_floor_02
+
+Cabinetry and millwork. Wood Table 001, photography by Dimitrios Savva,
+processing by Rico Cilliers, CC0. walnut.jpg is the original 1K diffuse,
+oak.jpg a rotated, lightened color grade. https://polyhaven.com/a/wood_table_001
+
+Window view and image-based light. Autumn Park, 2K Radiance HDR, CC0.
+https://polyhaven.com/a/autumn_park
+
+License. https://polyhaven.com/license
+
+The screen-printed artwork, woven rug, foliage mesh, record labels, cabinet,
+window construction, and fabric folds are original procedural assets.

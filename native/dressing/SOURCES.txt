@@ -1,0 +1,21 @@
+AFTERLIGHT  /  室内陈设
+
+窗边盆植
+Potted Plant 02 — Rico Cilliers — Poly Haven, CC0
+https://polyhaven.com/a/potted_plant_02
+陶盆、泥土和叶片均采用原始模型，保留 2048 像素的反照率、法线与
+AO/roughness/metallic 贴图。叶片从原始 2K 透明蒙版裁出实体轮廓，
+使实时路径追踪的投影与光栅化叶片一致。
+
+阅读椅
+Mid Century Lounge Chair — Kuutti Siitonen — Poly Haven, CC0
+https://polyhaven.com/a/mid_century_lounge_chair
+保留木壳、皮革折痕、金属旋转底座与原始 2K PBR 贴图。
+
+藤篮
+Wicker Basket 02 — Kuutti Siitonen — Poly Haven, CC0
+https://polyhaven.com/a/wicker_basket_02
+保留编织篮身和单独的靠放篮盖、原始 2K PBR 贴图。
+
+授权详情
+https://polyhaven.com/license

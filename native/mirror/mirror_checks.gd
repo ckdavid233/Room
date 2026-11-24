@@ -1,0 +1,94 @@
+extends RefCounted
+func key(room,k:int) -> void:
+	var e:=InputEventKey.new()
+	e.pressed=true
+	e.physical_keycode=k
+	room._unhandled_input(e)
+
+func magenta(im:Image,position:Vector2,pad:int) -> bool:
+	var at:=Vector2i((Vector2(im.get_size())*position).round())
+	for y in range(maxi(at.y-pad,0),mini(at.y+pad+1,im.get_height())):
+		for x in range(maxi(at.x-pad,0),mini(at.x+pad+1,im.get_width())):
+			var c:=im.get_pixel(x,y)
+			if c.r>.28 and c.b>.28 and c.g<minf(c.r,c.b)*.64:return true
+	return false
+
+func chart(t,room,mirror) -> void:
+	var test:=MeshInstance3D.new()
+	var mesh:=SphereMesh.new()
+	mesh.radius=.052
+	mesh.height=.104
+	test.mesh=mesh
+	var dye:=StandardMaterial3D.new()
+	dye.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	dye.albedo_color=Color("#ff00dd")
+	test.material_override=dye
+	test.layers=mirror.resident.LAYER
+	room.add_child(test)
+	test.global_position=mirror.to_global(Vector3(.40,.49,1.62))
+	await t.settle(20)
+	var front:Vector3=mirror.global_basis.z
+	var c:Vector3=mirror.center()
+	var physical:Vector3=room.camera.global_position
+	var virtual_eye:Vector3=physical-2.*front.dot(physical-c)*front
+	var distance:float=front.dot(c-virtual_eye)/front.dot(test.global_position-virtual_eye)
+	var crosspoint:=virtual_eye.lerp(test.global_position,distance)
+	var p:Vector3=mirror.to_local(crosspoint)
+	var uv:=Vector2(.5+p.x/mirror.W,.5-p.y/mirror.H)
+	var expected:=Vector2(1.-uv.x,uv.y)
+	var predicted:Vector2=mirror.reflected.unproject_position(test.global_position)/Vector2(mirror.gate.size)
+	print("QA MIRROR expected=",expected," projected=",predicted," gate=",mirror.gate.size," fit=",mirror.reflected.frustum_offset)
+	t.check(predicted.distance_to(expected)<.015,"off-axis projection satisfies the physical law of reflection away from centre")
+	var projection:Image=mirror.gate.get_texture().get_image()
+	projection.save_jpg(t.target_dir.path_join("mirror-optical-chart.jpg"),.95)
+	t.check(magenta(projection,expected,8),"reflected-only marker reaches its optically predicted pixel")
+	var display:Image=room.get_viewport().get_texture().get_image()
+	var display_uv:Vector2=room.camera.unproject_position(crosspoint)/room.get_viewport().get_visible_rect().size
+	t.check(magenta(display,display_uv,12),"silvered surface shows the correctly oriented marker at its real-world reflection")
+	test.queue_free()
+	await t.settle(10)
+
+func run(t,room) -> void:
+	room.start_play()
+	var m=room.mirror
+	await t.face(Vector3(1.98,.02,1.45),m.center())
+	await t.settle(20)
+	t.check(room.action_id=="mirror" and m.visible_to_eye and m.gate and m.update_count>0,"framed wall mirror renders a separate perspective only while visible")
+	if not m.gate:return
+	var actor=m.resident
+	t.check(actor.skeleton and actor.ids.has("head") and actor.ids.has("wrist_R") and (room.camera.cull_mask&actor.LAYER)==0 and m.reflected.cull_mask&actor.LAYER,"skinned resident belongs to the reflection without blocking the first-person lens")
+	await chart(t,room,m)
+	await t.shot("37-arched-mirror")
+	await t.measure_frames("visible_planar_mirror")
+	key(room,KEY_E)
+	await t.settle(18)
+	t.check(room.mode=="mirror","E approaches the mirror surface")
+	var clear:Image=room.get_viewport().get_texture().get_image()
+	key(room,KEY_R)
+	await t.settle(4)
+	t.check(m.mist>.8 and m.wipe.get_pixel(50,180).r>.9,"breath deposits a writable condensation layer")
+	var uv:=Vector2(.37,.43)
+	var point:Vector3=m.to_global(Vector3((uv.x-.5)*m.W,(.5-uv.y)*m.H,m.DEPTH))
+	var p:Vector2=room.camera.unproject_position(point)
+	var press:=InputEventMouseButton.new()
+	press.button_index=MOUSE_BUTTON_LEFT
+	press.pressed=true
+	press.position=p
+	room._unhandled_input(press)
+	for i in 28:
+		var motion:=InputEventMouseMotion.new()
+		motion.position=p+Vector2(i*3.7,23.*sin(i*.25))
+		room._unhandled_input(motion)
+		await t.settle(1)
+	t.check(m.finger is Vector3 and m.wipe.get_pixel(roundi(uv.x*192),roundi(uv.y*410)).r<.12 and m.wipe.get_pixel(152,99).r>.9,"finger clears only the continuous path drawn through the fog")
+	await t.shot("38-writing-on-glass")
+	press.pressed=false
+	room._unhandled_input(press)
+	key(room,KEY_G)
+	t.check(m.mist==0. and m.wipe.get_pixel(152,99).r<.01,"cloth clears the remaining moisture")
+	key(room,KEY_E)
+	await t.face(Vector3(1.98,.02,1.45),Vector3(-3.,1.52,-.5))
+	await t.settle(12)
+	var previous:int=m.update_count
+	await t.settle(12)
+	t.check(not m.visible_to_eye and previous==m.update_count and m.gate.render_target_update_mode==SubViewport.UPDATE_DISABLED,"turning away stops mirror redraws")

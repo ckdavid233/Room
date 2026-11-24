@@ -1,0 +1,5 @@
+The Last Ferry / 末班渡轮
+
+Gate, Crossing and Return are original fictional photographs generated for this game's darkroom with OpenAI image generation. They are not historical records.
+
+The enlarger, timer, safelight, paper trays and cabinet were modelled for the room. The reproducible authoring sources are tools/model_darkroom.py and tools/make_lab_art.py. The cabinet uses the scan credited in native/desk_details/SOURCES.txt. The printed labels, paper treatments and sound effects were authored for this project.

@@ -1,0 +1,64 @@
+param(
+    [string]$Executable,
+    [switch]$Source,
+    [switch]$LegacyFilm,
+    [ValidateSet('all','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
+)
+$ErrorActionPreference = 'Stop'
+$projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ($Source) {
+    $Executable = (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'AfterlightTools/FasterGodot-4.6.4/*_win64.exe')).FullName
+} elseif (-not $Executable) { $Executable = Join-Path $projectRoot 'Windows/Afterlight.exe' }
+if (-not (Test-Path -LiteralPath $Executable)) { throw 'Build the game before running render checks.' }
+$reportDir = Join-Path $env:TEMP ("Afterlight-Verification-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -Path $reportDir -ItemType Directory | Out-Null
+$env:AFTERLIGHT_QA_DIR = $reportDir
+$log = Join-Path $reportDir 'game.log'
+$options = @('--audio-driver','Dummy','--log-file',$log)
+if ($Source) { $options += @('--path',(Join-Path $projectRoot 'native')) }
+$options += @('--','--qa')
+if ($Suite -eq 'resolve') { $options += '--resolve-check' }
+if ($Suite -eq 'circuits') { $options += '--circuit-check' }
+if ($Suite -eq 'resident') { $options += '--resident-check' }
+if ($Suite -eq 'look') { $options += '--house-look' }
+if ($Suite -eq 'house') { $options += '--house-check' }
+if ($Suite -eq 'ferry') { $options += '--ferry-check' }
+if ($Suite -eq 'room') { $options += '--room-check' }
+if ($Suite -eq 'living') { $options += '--living-check' }
+if ($Suite -eq 'sound') { $options += '--sound-check' }
+if ($Suite -eq 'optics') { $options += '--optics-check' }
+if ($Suite -eq 'tea') { $options += '--tea-check' }
+if ($Suite -eq 'harbour') { $options += '--harbour-check' }
+if ($Suite -eq 'window') { $options += '--window-check' }
+if ($Suite -eq 'deck') { $options += '--deck-check' }
+if ($Suite -eq 'studio') { $options += '--studio-check' }
+if ($Suite -eq 'post') { $options += '--post-check' }
+if ($Suite -eq 'mirror') { $options += '--mirror-check' }
+if ($Suite -eq 'light') { $options += '--light-check' }
+if ($Suite -eq 'clock') { $options += '--clock-check' }
+if ($Suite -eq 'yard') { $options += '--yard-check' }
+if ($Suite -eq 'materials') { $options += '--material-check' }
+if ($Suite -eq 'silver') { $options += '--silver-check' }
+if ($Suite -eq 'interior') { $options += '--interior-check' }
+if ($Suite -eq 'visitor') { $options += '--visitor-check' }
+if ($Suite -eq 'raw') { $options += '--raw-check' }
+if ($LegacyFilm) { $options += '--legacy-film' }
+if ($Suite -eq 'restart') {
+    $first = @($options) + '--leave-check'
+    & python (Join-Path $PSScriptRoot 'private_render.py') --timeout 90 $Executable @first
+    if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $log -SimpleMatch 'QA RESULT PASS' -Quiet)) { exit 1 }
+    Move-Item -LiteralPath $log -Destination (Join-Path $reportDir 'first-session.log')
+    # Simulate losing the primary file during replacement inside the isolated test directory.
+    $primary = Join-Path $reportDir 'progress/room.cfg'
+    Move-Item -LiteralPath $primary -Destination (Join-Path $reportDir 'progress/room.cfg.interrupted')
+    $options += '--return-check'
+}
+& python (Join-Path $PSScriptRoot 'private_render.py') --timeout 330 $Executable @options
+$result = $LASTEXITCODE
+Get-Content -LiteralPath $log | Select-String 'CHECK |QA RESULT|QA FRAME|QA ADAPTER|QA FILM|QA RESOLVE|QA CIRCUIT|QA HOUSE|ERROR'
+Write-Output $reportDir
+if ($result -ne 0) { exit $result }
+if (Select-String -LiteralPath $log -Pattern '^\s*(SCRIPT ERROR|ERROR):' -Quiet) { exit 1 }
+if (-not (Select-String -LiteralPath $log -SimpleMatch 'QA RESULT PASS' -Quiet)) { exit 1 }
+exit 0
+

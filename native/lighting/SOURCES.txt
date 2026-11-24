@@ -1,0 +1,5 @@
+The task light is adapted from Poly Haven's CC0 Desk Lamp Arm 01 model and 2K materials.
+https://polyhaven.com/a/desk_lamp_arm_01
+https://polyhaven.com/license
+
+Afterlight adds articulated mechanism poses, interactive light controls, an original exposure meter, gray card and Blender working files.

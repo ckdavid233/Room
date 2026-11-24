@@ -1,0 +1,11 @@
+node_modules/
+native/.godot/
+native/.templates/
+.sites-runtime/
+__pycache__/
+*.pyc
+*.blend[0-9]*
+dist/
+Windows/*.exe
+/artwork/Home07.blend
+/artwork/Room07.blend

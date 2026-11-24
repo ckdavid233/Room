@@ -1,0 +1,28 @@
+Afterlight · Apartment 07
+Home extension and working kitchen, version 1.3
+
+The following Poly Haven models and materials are available under CC0.
+https://polyhaven.com/license
+
+Sofa 02 — Kirill Sannikov
+https://polyhaven.com/a/sofa_02
+Vintage Electric Kettle — SV Garip
+https://polyhaven.com/a/vintage_electric_kettle
+Pears Asian 01 — Amal Kumar
+https://polyhaven.com/a/food_pears_asian_01
+Wooden Bowl 01 — Oliver Harries
+https://polyhaven.com/a/wooden_bowl_01
+Potted Plant 02 — Rico Cilliers
+https://polyhaven.com/a/potted_plant_02
+Marble 01 and Brown Leather — Rob Tuytel
+https://polyhaven.com/a/marble_01
+https://polyhaven.com/a/brown_leather
+Terrazzo Tiles — Amal Kumar
+https://polyhaven.com/a/terrazzo_tiles
+
+The native game includes metre-scaled furniture conversions, texture derivatives
+and reduced-detail meshes. The architectural shell, second sofa, woven throw,
+cabinets, oven, fixtures, loggia, household programs, estuary print, recipe card
+and synthesised kitchen audio were created for Afterlight. The pre-existing
+parquet, plaster, wool, linen, archive pictures, sky and other shared assets have
+their credits in Surfaces.txt, Textures.txt and Darkroom.txt.

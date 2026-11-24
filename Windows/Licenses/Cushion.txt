@@ -1,0 +1,5 @@
+The green throw cushion uses Throw Pillows 01 by Serhii Khromov (Poly Haven, CC0); the printed fabric and normal map are included.
+https://polyhaven.com/a/throw_pillows_01
+https://polyhaven.com/license
+
+Sleeping, hand-grip morphs, compressed airborne form, collision proxy and sound were prepared for Afterlight. See Bedding.txt for the full bed and duvet.
