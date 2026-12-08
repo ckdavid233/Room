@@ -7,6 +7,12 @@ const PAPER_TINT:=Color("#f0c79a")
 const PLAN_PAPER:=Color("#ead2a9")
 const COFFEE_PAGE:=16
 const BEDROOM_DOOR_PAGE:=20
+const TOUR:=[
+	{"page":BEDROOM_DOOR_PAGE,"tab":"木移门","title":"推开卧室木门","summary":"从卧室走到客厅。这扇木移门通向屋里的其他房间，不是出户门。","steps":["WASD 走到标记附近。门合着时，对准把手按 E 拉开。","门已经开着？径直穿过去，别再按 E 把门关上。"],"arrival":"就在木移门旁。没开就对准把手按 E；开着就直接穿过。"},
+	{"page":14,"tab":"客厅","title":"先认识客厅","summary":"厨房在客厅另一头；靠玻璃的一侧通往阳台。客厅也可以坐一会儿，不用急着做任务。","steps":["对准沙发按 E 坐下，再按 E 起身。","茶几上按 E 拿调频旋钮；到窗边收音机前按 F 装回，E 开机，R 调频。"],"arrival":"到了客厅。茶几上有旋钮，收音机在电视柜旁靠窗。"},
+	{"page":13,"tab":"厨房","title":"在厨房做点事","summary":"开放式厨房里有冰箱、岛台、平底锅和水槽。初次做早餐不用背步骤。","steps":["对准冰箱按 E 打开，再对准中层的鸡蛋按 E。","右上角的 F6 操作指南会提示打蛋、煎蛋、盛盘和洗盘。浇花用的水也在这里接。"],"arrival":"到了厨房。想做早餐，先回头找冰箱，对准门按 E。"},
+	{"page":18,"tab":"阳台","title":"去阳台照料香草","summary":"玻璃移门后是阳台。浇水壶在卧室出门右手的小木架上。","steps":["对准壶按 E 拿起。持壶走到厨房水槽前，按 F 接水。","持壶对准玻璃门按 E 开门；走到阳台左边香草盆，按 F 浇水。回木架按 F 归位。"],"arrival":"就是这扇阳台玻璃门。拿好水壶时，对准门按 E 开门。"}
+]
 const GRINDER:=preload("res://home/hand_grinder.gd")
 # Deliberately uneven pulp edge, kept clear of the controls and map hit areas.
 const CUT:=[Vector2(.001,.022),Vector2(.042,.008),Vector2(.18,.012),Vector2(.302,.004),Vector2(.433,.011),Vector2(.573,.005),Vector2(.746,.012),Vector2(.878,.006),Vector2(.982,.016),Vector2(.994,.045),Vector2(.992,.257),Vector2(.997,.429),Vector2(.991,.689),Vector2(.996,.947),Vector2(.981,.984),Vector2(.86,.991),Vector2(.699,.984),Vector2(.556,.995),Vector2(.438,.988),Vector2(.274,.995),Vector2(.133,.987),Vector2(.014,.991),Vector2(.004,.936),Vector2(.009,.769),Vector2(.002,.574),Vector2(.007,.306)]
@@ -42,6 +48,12 @@ var room
 var whole:=true
 var selected:=BEDROOM_DOOR_PAGE
 var marked:=-1
+var tour_open:=false
+var tour_stage:=0
+var tour_pin:=-1
+var tour_seen:Dictionary={}
+var guide_before_tour:=BEDROOM_DOOR_PAGE
+var map_before_tour:=true
 var from_mode:="play"
 var regions:Array=[]
 var sheet:=preload("res://post/writing-paper.jpg")
@@ -67,11 +79,56 @@ func close() -> void:
 
 func select(i:int) -> void:
 	selected=posmod(i,BOOK.size())
+	if tour_open:
+		for stage in TOUR.size():
+			if int(TOUR[stage].page)==selected:
+				select_tour(stage)
+				return
+		tour_open=false
 	whole=selected>=13
 	queue_redraw()
 
+func toggle_tour() -> void:
+	if tour_open:
+		tour_open=false
+		if tour_pin>=0:
+			marked=-1
+			tour_pin=-1
+		selected=guide_before_tour
+		whole=map_before_tour
+		queue_redraw()
+		return
+	guide_before_tour=selected
+	map_before_tour=whole
+	tour_open=true
+	select_tour(tour_stage)
+
+func select_tour(index:int) -> void:
+	tour_stage=clampi(index,0,TOUR.size()-1)
+	selected=int(TOUR[tour_stage].page)
+	whole=true
+	queue_redraw()
+
+func turn_page(delta:int) -> void:
+	if tour_open:select_tour(tour_stage+delta)
+	else:select(selected+delta)
+
+func reach_pin() -> void:
+	var reached:=tour_pin
+	var guided:=reached>=0 and marked==int(TOUR[reached].page)
+	marked=-1
+	tour_pin=-1
+	if not guided:return
+	tour_seen[reached]=true
+	if tour_open and reached==tour_stage and reached<TOUR.size()-1:
+		select_tour(reached+1)
+	var hint:String=TOUR[reached].arrival
+	if reached<TOUR.size()-1:hint+=" 按 F1 看下一站。"
+	room.hud.tell.call_deferred(hint)
+
 func pin() -> void:
-	marked=-1 if marked==selected else selected
+	marked=-1 if marked==selected and (not tour_open or tour_pin==tour_stage) else selected
+	tour_pin=tour_stage if marked>=0 and tour_open else -1
 	close()
 	if marked>=0:
 		if room.mode!="play":room.start_play()
@@ -102,7 +159,7 @@ func nav(hud) -> void:
 	var where_:Vector3=BOOK[marked][3]
 	var distance:float=room.player.global_position.distance_to(Vector3(where_.x,room.player.position.y,where_.z))
 	if distance<1.15:
-		marked=-1
+		reach_pin()
 		return
 	var v:Vector2=hud.size
 	var local:Vector3=room.camera.to_local(where_)
@@ -257,6 +314,33 @@ func status() -> String:
 		12:return "来访 %d 次　·　已留影 %d / 3 种姿态"%[room.visitor.state.visits,room.visitor.state.frames.size()]
 		_:return "室内照片 %d 张"%room.photo_count
 
+func draw_tour_right() -> void:
+	# One calm optional sheet; the existing single navigation pin is reused.
+	for i in TOUR.size():
+		var r:=Rect2(594.+float(i)*108.,118.,101.,41.)
+		var chosen:=i==tour_stage
+		if chosen:draw_paper(self,r,true)
+		var caption:String=str(TOUR[i].tab)
+		if tour_seen.has(i):caption="✓ "+caption
+		draw_string(room.hud.paper_body,r.position+Vector2(0,27),caption,HORIZONTAL_ALIGNMENT_CENTER,r.size.x,16,INK if chosen else LIGHT)
+		line(r.position+Vector2(9,35),r.end-Vector2(9,6),RED if chosen else LINES,1.)
+		regions.append([r,-10-i])
+	var stop:Dictionary=TOUR[tour_stage]
+	label(Vector2(594,220),str(stop.title),37,INK,room.hud.paper_title)
+	paragraph(Vector2(595,268),str(stop.summary),18,419.,2)
+	line(Vector2(594,333),Vector2(1019,333))
+	for i in stop.steps.size():
+		draw_circle(Vector2(600,363+i*56),2.5,RED)
+		paragraph(Vector2(613,368+i*56),str(stop.steps[i]),17,401.,2)
+	paragraph(Vector2(594,508),"这是最后一站。可以留在阳台，也可以随时回屋。" if tour_stage==TOUR.size()-1 else "可随时停下探索。到达标记后，按 F1 看下一站。",15,418.,2,TEAL)
+	var r:=Rect2(592,541,221,47)
+	draw_paper(self,r,true)
+	line(r.position+Vector2(18,38),r.end-Vector2(18,9),RED,.9)
+	var text:="收起这站的标记" if marked==selected and tour_pin==tour_stage else "Enter  标记并回到房间"
+	paragraph(r.position+Vector2(14,30),text,16,r.size.x-25.,1)
+	regions.append([r,-3])
+	label(Vector2(845,570),"第 %d / %d 站"%[tour_stage+1,TOUR.size()],16,TEAL)
+
 func _draw() -> void:
 	if not visible or not room:return
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#0d1716b0"))
@@ -270,6 +354,10 @@ func _draw() -> void:
 	label(Vector2(46,80),"七号房 · 住户手册",35,INK,room.hud.paper_title)
 	label(Vector2(884,64),"F1  合上手册",16)
 	regions=[[Rect2(858,26,177,62),-2]]
+	var tour_button:=Rect2(653.,36.,186.,43.)
+	draw_paper(self,tour_button,true)
+	paragraph(tour_button.position+Vector2(17.,28.),"T  回到住户手册" if tour_open else "T  第一次到家",17,163.,1)
+	regions.append([tour_button,-7])
 	if whole:house_plan()
 	else:plan()
 	label(Vector2(55,138),"七号住宅   /   全屋" if whole else "七号住宅   /   卧室详图",15,TEAL,room.hud.mono)
@@ -279,6 +367,12 @@ func _draw() -> void:
 	regions.append([map_key,-6])
 	label(Vector2(55,596),"▲ 你的位置     点击平面上的编号翻阅物件",15,INK)
 	line(Vector2(558,144),Vector2(556,600),Color("#f6dcac8c"))
+	if tour_open:
+		draw_tour_right()
+		line(Vector2(42,614),Vector2(1025,611),LINES)
+		label(Vector2(46,638),"栖间   /   住户留存本",13,LIGHT)
+		label(Vector2(855,638),"第一次到家",14,LIGHT)
+		return
 	var ch:Array=BOOK[selected]
 	label(Vector2(594,152),"%02d  /  %s"%[selected+1,ch[1]],15,TEAL,room.hud.mono)
 	label(Vector2(594,208),ch[0],39,INK,room.hud.paper_title)
@@ -308,16 +402,19 @@ func input(e:InputEvent) -> void:
 		for region in regions:
 			if not region[0].has_point(at):continue
 			match int(region[1]):
+				-7:toggle_tour()
 				-6:whole=not whole;queue_redraw()
 				-2:close()
 				-3:pin()
-				-4:select(selected-1)
-				-5:select(selected+1)
+				-4:turn_page(-1)
+				-5:turn_page(1)
+				-10,-11,-12,-13:select_tour(-10-int(region[1]))
 				_:select(region[1])
 			return
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_ESCAPE,KEY_F1:close()
 			KEY_ENTER,KEY_KP_ENTER:pin()
-			KEY_RIGHT,KEY_D:select(selected+1)
-			KEY_LEFT,KEY_A:select(selected-1)
+			KEY_T:toggle_tour()
+			KEY_RIGHT,KEY_D:turn_page(1)
+			KEY_LEFT,KEY_A:turn_page(-1)

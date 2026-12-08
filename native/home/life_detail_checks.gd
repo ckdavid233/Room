@@ -87,8 +87,16 @@ func run(t,room) -> void:
 	aim(audit,stands[2],audit.CLUES[2].at)
 	await t.settle(4)
 	await tap(t,KEY_E)
-	t.check(audit.found.has(2),"after the breaker, the living room clue can be checked")
+	t.check(audit.found.has(2) and audit.escape_waiting(),"the final living room clue locks the bedroom and starts the escape choice")
+	await room.get_tree().create_timer(.73).timeout
 	await t.shot("life-night-living")
+	aim(audit,Vector3(6.98,.034,-4.30),audit.RELAY)
+	await t.settle(4)
+	t.check(audit.pick_target()==audit.REMOTE,"the alternate kitchen relay is reachable with a real view ray")
+	await tap(t,KEY_E)
+	await room.get_tree().create_timer(.72).timeout
+	t.check(audit.escape_route=="厨房继电器" and audit.exit_open_fraction>.95,"the detour reopens the physical bedroom door")
+	await t.shot("life-night-relay")
 	aim(audit,Vector3(1.62,.033,-.95),audit.DESK)
 	await t.settle(4)
 	await tap(t,KEY_E)

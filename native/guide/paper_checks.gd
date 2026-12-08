@@ -68,6 +68,37 @@ func run(t,room) -> void:
 		click(room,room.guide.origin()+details_toggle.get_center()*room.guide.factor())
 		await t.settle(3)
 		t.check(room.guide.whole,"whole-home map can be restored")
+	t.check(not room.guide.tour_open and room.guide.tour_pin<0,"first tour is optional, with no automatic waypoint")
+	await key(t,KEY_T)
+	t.check(room.guide.tour_open and room.guide.tour_stage==0 and room.guide.selected==room.guide.BEDROOM_DOOR_PAGE,"T opens a first tour at the bedroom door")
+	await t.shot("paper-first-tour-doorway")
+	var kitchen_tab:=Rect2()
+	for region:Array in room.guide.regions:
+		if int(region[1])==-12:kitchen_tab=region[0]
+	t.check(kitchen_tab.size.x>0.,"kitchen stage tab is drawn")
+	if kitchen_tab.size.x>0.:
+		click(room,room.guide.origin()+kitchen_tab.get_center()*room.guide.factor())
+		await t.settle(3)
+		t.check(room.guide.tour_stage==2 and room.guide.selected==13,"stage tab selects kitchen")
+		await key(t,KEY_RIGHT)
+		t.check(room.guide.tour_stage==3 and room.guide.selected==18,"right edge selects the final balcony stage")
+		await t.shot("paper-first-tour-watering")
+		await key(t,KEY_RIGHT)
+		t.check(room.guide.tour_stage==3,"tour does not wrap past the last stage")
+		await key(t,KEY_LEFT)
+		await key(t,KEY_LEFT)
+		t.check(room.guide.tour_stage==1 and room.guide.selected==14,"Left visits the living-room stage")
+		await t.shot("paper-first-tour-radio")
+		await key(t,KEY_LEFT)
+	await key(t,KEY_ENTER)
+	t.check(room.mode=="play" and room.guide.marked==room.guide.BEDROOM_DOOR_PAGE and room.guide.tour_pin==0,"Enter pins the first-tour door and goes back to the game")
+	await t.face(Vector3(2.30,.012,-1.14),Vector3(3.25,1.03,-1.145))
+	await t.settle(8)
+	t.check(room.guide.marked<0 and room.guide.tour_seen.has(0) and room.guide.tour_stage==1,"walking within a metre clears the waypoint and queues living room")
+	await key(t,KEY_F1)
+	t.check(room.mode=="guide" and room.guide.tour_open and room.guide.tour_stage==1,"F1 resumes the optional tour at its next stage")
+	await key(t,KEY_T)
+	t.check(not room.guide.tour_open and room.guide.whole and room.guide.selected==room.guide.BEDROOM_DOOR_PAGE,"T returns to the same normal handbook view")
 	var grinder_index:=-1
 	for i in room.guide.BOOK.size():
 		if "磨豆" in str(room.guide.BOOK[i][0]):

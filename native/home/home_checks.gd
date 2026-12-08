@@ -213,3 +213,15 @@ func compare(tester,g) -> void:
 	room.env.set("rtgi_fpt_reference",false)
 	await scene(Vector3(8.32,.01,-1.02),Vector3(4.65,1.16,1.59),"look-living-fastpath")
 	await scene(Vector3(7.78,.01,-1.85),Vector3(5.82,1.17,-4.60),"look-kitchen-fastpath")
+	# Photograph sheltered vs rain-exposed deck without changing the profile.
+	room.s.quality=0;room.configure_quality()
+	var porch=home.loggia
+	room.air.set_process(false)
+	room.s.weather=0;room.air.rainfall=0.;room.air.update_appearance()
+	porch.tick(.2)
+	t.check(not porch.impacts.visible,"dry weather skips the deck rain draw")
+	room.s.weather=1;room.air.rainfall=1.;room.air.update_appearance();room.apply_hour()
+	porch.tick(.2)
+	t.check(porch.impacts.visible and porch.impacts.multimesh.instance_count==34,"rain splashes are one instanced draw in wet weather")
+	t.check(porch.impacts.multimesh.mesh.material.get_shader_parameter("wetness")>.95,"rain strength drives deck impacts")
+	await scene(Vector3(6.32,.008,3.73),Vector3(6.76,.15,4.51),"look-wet-loggia")

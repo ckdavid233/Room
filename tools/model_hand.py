@@ -1,6 +1,7 @@
 """Build the articulated first-person hand and woven overshirt cuff in Blender."""
 import bpy
 import json
+import sys
 from math import sin, cos, pi
 from mathutils import Vector
 from pathlib import Path
@@ -8,7 +9,11 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 ART=ROOT/"artwork"/"hand"
 OUT=ROOT/"native"/"hands"
-OUT.mkdir(exist_ok=True)
+args=sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
+trial=Path(args[1]).resolve() if len(args)==2 and args[0]=="--output" else None
+if trial is not None:
+    OUT=trial
+OUT.mkdir(parents=True,exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.filepaths.save_version=0
 data=json.loads((ART/"hand-mesh.json").read_text())
@@ -64,8 +69,8 @@ def garment(name,profile,material,roll=False):
     for row,(along,rx,ry) in enumerate(profile):
         for i in range(cols):
             a=2*pi*i/cols
-            shear=(.0036 if roll else .0075)*sin(2*a+along*13)+.0021*sin(4*a-along*18)
-            grain=(.00036*cos(32*a) if roll else .0025*cos(7*a+along*11)+.0018*cos(4*a-12*along))
+            shear=(.0020 if roll else .0046)*sin(2*a+along*13)+.0016*sin(4*a-along*18)
+            grain=(.00030*cos(32*a) if roll else .0015*cos(7*a+along*11)+.0011*cos(4*a-12*along))
             rr=axis*(along+shear)+x*(rx+grain)*cos(a)+y*(ry+grain)*sin(a)
             coords.append(rr)
         if row:
@@ -79,11 +84,13 @@ def garment(name,profile,material,roll=False):
     return o
 # Rolled canvas at the mid-forearm: the hand and wrist keep their measured
 # proportions. The elbow is articulated by the engine as a separate segment.
-garment("CuffTurnIn",[(.129,.044,.0375),(.132,.048,.040),(.140,.051,.043),(.150,.051,.043),(.158,.049,.041)],knitting,True)
-garment("CuffFold",[(.139,.051,.043),(.142,.055,.046),(.149,.056,.045),(.155,.053,.044),(.166,.055,.045),(.173,.052,.044)],jacket,True)
-garment("ForearmSleeve",[(.158,.049,.043),(.171,.054,.045),(.183,.058,.047),(.192,.056,.045),(.200,.060,.048),(.218,.058,.048),(.238,.062,.049),(.256,.059,.051),(.282,.066,.056),(.299,.066,.056),(.318,.062,.057),(.335,.060,.056)],jacket)
-garment("UpperSleeve",[(-.043,.030,.030),(-.036,.047,.040),(-.024,.056,.052),(-.010,.060,.054),(.008,.061,.054),(.021,.064,.055),(.037,.063,.056),(.051,.068,.057),(.074,.067,.059),(.096,.071,.061),(.126,.068,.060),(.165,.072,.063),(.205,.074,.066),(.26,.077,.064),(.315,.079,.068),(.37,.083,.071)],jacket)
+# The inset knit overlaps the measured 31–40 mm wrist silhouette. A separate
+# outer roll covers the near sleeve's first row so it cannot expose a slit.
+garment("CuffTurnIn",[(.134,.029,.030),(.132,.037,.035),(.137,.043,.040),(.147,.044,.041),(.155,.043,.040)],knitting,True)
+garment("CuffFold",[(.141,.043,.040),(.144,.048,.044),(.151,.049,.044),(.157,.047,.043),(.166,.049,.045),(.175,.047,.043)],jacket,True)
+garment("ForearmSleeve",[(.158,.045,.041),(.171,.046,.043),(.183,.05,.044),(.192,.049,.043),(.200,.052,.045),(.218,.051,.045),(.238,.055,.046),(.256,.053,.048),(.282,.059,.051),(.299,.059,.052),(.318,.056,.052),(.335,.054,.051)],jacket)
+garment("UpperSleeve",[(-.043,.030,.030),(-.036,.043,.038),(-.024,.051,.046),(-.010,.054,.049),(.008,.055,.050),(.021,.057,.051),(.037,.057,.051),(.051,.060,.052),(.074,.061,.054),(.096,.063,.055),(.126,.063,.056),(.165,.066,.058),(.205,.068,.060),(.26,.070,.059),(.315,.072,.062),(.37,.074,.064)],jacket)
 bpy.ops.file.pack_all()
-bpy.ops.wm.save_as_mainfile(filepath=str(ART/"FieldHand.blend"))
+bpy.ops.wm.save_as_mainfile(filepath=str((trial or ART)/"FieldHand.blend"))
 bpy.ops.export_scene.gltf(filepath=str(OUT/"field-hand.glb"),export_format='GLB',export_morph=True,export_morph_normal=True)
 (OUT/"anchors.json").write_text(json.dumps({k:data[k] for k in ["pinch_at","grip_at","point_at","arm"]}),encoding="utf8")

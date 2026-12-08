@@ -107,7 +107,33 @@ func run() -> void:
 	check(audit.restored and audit.emergency.light_energy>.16 and audit.goal_index()==2,"flipping the breaker restores limited light and unlocks the living room")
 	await aim(audit,positions[2],Audit.CLUES[2].at)
 	trigger(audit,KEY_E)
-	check(audit.found.size()==3 and audit.targets[-1].visible,"living room after recovery unlocks the computer")
+	check(audit.found.size()==3 and not audit.targets[-1].visible and audit.goal_index()==Audit.ESCAPE_CHOICE,"the living-room event starts a second act instead of unlocking the computer")
+	await create_timer(.79).timeout
+	print("NIGHT ESCAPE closed=",audit.exit_open_fraction," body=",is_instance_valid(audit.exit_door_actor)," mesh=",audit.exit_door_mesh.is_valid()," goal=",audit.goal_index()," setbacks=",audit.fallbacks)
+	check(audit.exit_open_fraction<.08 and is_instance_valid(audit.exit_door_actor) and audit.exit_door_mesh.is_valid(),"the bedroom pocket door closes with both private collision and artwork")
+	await aim(audit,Vector3(4.17,.035,-1.18),Vector3(2.2,1.02,-1.18))
+	audit.focus_paused=true
+	for i in 49:
+		audit.advance_movement(Vector3(0.,0.,-1.),1./60.)
+		await physics_frame
+	audit.focus_paused=false
+	check(audit.player.position.x>3.40,"the shut door physically blocks the original route")
+	await aim(audit,Vector3(4.16,.035,-.87),Audit.LATCH)
+	print("NIGHT LATCH target=",audit.pick_target()," reach=",audit.can_hold_latch()," goal=",audit.goal_index()," setbacks=",audit.fallbacks)
+	check(audit.pick_target()==Audit.MANUAL,"the nearby manual release can be aimed")
+	trigger(audit,KEY_E)
+	await create_timer(.36).timeout
+	var release_key:=InputEventKey.new()
+	release_key.physical_keycode=KEY_E
+	release_key.pressed=false
+	audit.handle(release_key)
+	await create_timer(.32).timeout
+	check(audit.escape_waiting() and not audit.manual_pressed and audit.manual_time<.07,"letting go early does not bypass the manual latch")
+	trigger(audit,KEY_E)
+	await create_timer(2.12).timeout
+	check(audit.escape_route=="手动门闩" and audit.exit_open_fraction>.16,"holding E at the latch releases and opens the real obstruction")
+	await create_timer(.64).timeout
+	check(audit.exit_open_fraction>.95 and audit.targets[-1].visible,"the reopened door permits returning to the computer")
 	await aim(audit,Vector3(1.62,.033,-.95),Audit.DESK)
 	check(audit.pick_target()==3,"computer can be reached and aimed")
 	trigger(audit,KEY_E)

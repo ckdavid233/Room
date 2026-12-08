@@ -998,6 +998,7 @@ func _unhandled_input(event:InputEvent) -> void:
 		KEY_F:
 			if mode=="photo":take_photo()
 			elif props.held:
+				if home.radio_repair.attach_knob():return
 				if home.herbs.use_held():return
 				if home.household.put_in_sink() or home.household.oven.deposit():return
 				if home.cold_storage.return_held():return
@@ -1047,6 +1048,7 @@ func update_target() -> void:
 		var household_prompt:String=home.household.held_hint()
 		if household_prompt!="":prompt=household_prompt
 		if home.herbs.holding():prompt=home.herbs.held_hint()
+		if home.radio_repair.holding():prompt=home.radio_repair.held_hint()
 		if props.held==cushion.body:prompt="E  放手    /    F  摆好    /    按住 G 揉松    /    按住左键后松开抛出"
 		return
 	var r:=ray(camera.position,camera.position-camera.global_basis.z*2.5,true)

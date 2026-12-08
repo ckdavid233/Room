@@ -4,6 +4,12 @@ const FloorPlan=preload("res://home/floorplan.gd")
 const SPAWN:=Vector3(.99,.04,-.46)
 const DESK:=Vector3(1.762,1.196,-2.47)
 const PANEL:=Vector3(3.55,1.20,-1.65)
+const LATCH:=Vector3(3.55,1.18,-.855)
+const RELAY:=Vector3(6.98,1.20,-5.07)
+const MANUAL_SECONDS:=1.85
+const MANUAL:=5
+const REMOTE:=6
+const ESCAPE_CHOICE:=7
 const RETREAT:=Vector3(2.46,.04,-1.18)
 const SHADOW_START:=Vector3(8.33,.04,2.46)
 const WAYPOINTS:=[Vector3(8.30,.04,1.77),Vector3(8.29,.04,.13),
@@ -54,6 +60,16 @@ var charge:=1.
 var fallbacks:=0
 var stalled_by_light:=false
 var threat_delay:=0.
+var escape_route:=""
+var exit_open_fraction:=1.
+var exit_door_actor:StaticBody3D
+var exit_door_mesh:=RID()
+var exit_open_pose:=Transform3D.IDENTITY
+var exit_closed_pose:=Transform3D.IDENTITY
+var manual_pressed:=false
+var manual_time:=0.
+var latch_handle:MeshInstance3D
+var relay_handle:MeshInstance3D
 var outline_font:=SystemFont.new()
 
 func setup(game) -> void:
@@ -69,6 +85,12 @@ func open() -> void:
 	targets.clear()
 	history_text="先核对床头钟。查完后，从卧室电脑退出。"
 	restored=false
+	escape_route=""
+	exit_open_fraction=1.
+	exit_door_actor=null
+	exit_door_mesh=RID()
+	manual_pressed=false
+	manual_time=0.
 	room_lights.clear()
 	base_power.clear()
 	pressure=0.
@@ -197,6 +219,8 @@ func build_scene() -> void:
 	for i in CLUES.size():
 		make_marker(CLUES[i].at,"0%d"%[i+1],Color("#eed197"))
 	make_marker(PANEL+Vector3(0,.18,0),"应急配电",Color("#f0b975"))
+	make_marker(LATCH+Vector3(0,.17,0),"门闩",Color("#f3a77d"))
+	make_marker(RELAY+Vector3(0,.15,0),"厨房继电器",Color("#bce3cc"))
 	make_marker(DESK,"电脑",Color("#d9c0a1"))
 	for i in range(1,targets.size()):targets[i].hide()
 	build_breaker()
@@ -285,6 +309,10 @@ func build_breaker() -> void:
 	emergency.omni_range=2.6
 	world.add_child(emergency)
 	emergency.position=PANEL+Vector3(.30,.52,.14)
+	block_visual(world,LATCH,Vector3(.058,.180,.125),cabinet)
+	latch_handle=block_visual(world,LATCH+Vector3(.045,.019,0.),Vector3(.05,.075,.036),grip)
+	block_visual(world,RELAY,Vector3(.156,.126,.051),cabinet)
+	relay_handle=block_visual(world,RELAY+Vector3(0,0,.040),Vector3(.031,.075,.034),grip)
 
 func build_watcher() -> void:
 	threat=Node3D.new()
@@ -342,11 +370,18 @@ func clone_shell() -> void:
 	var old_world:World3D=room.get_world_3d()
 	var opened:Dictionary={}
 	var doors:Dictionary={}
+	var exit_body_id:=0
+	var exit_leaf_id:=0
 	for key in ROOMS_OPEN:
 		var item:Dictionary=room.home.leaves[key]
 		var leaf:Node3D=item.model
 		opened[leaf.get_instance_id()]=leaf.get_parent_node_3d().global_transform*room.home.leaf_pose(key,1.)
 		doors[item.body.get_instance_id()]=opened[leaf.get_instance_id()]
+		if key=="door":
+			exit_leaf_id=leaf.get_instance_id()
+			exit_body_id=item.body.get_instance_id()
+			exit_open_pose=opened[exit_leaf_id]
+			exit_closed_pose=leaf.get_parent_node_3d().global_transform*room.home.leaf_pose(key,0.)
 	for mesh in room.find_children("*","VisualInstance3D",true,false):
 		if not (mesh is MeshInstance3D or mesh is MultiMeshInstance3D):continue
 		if mesh.get_world_3d()!=old_world or not mesh.is_visible_in_tree() or not mesh.get_base().is_valid():continue
@@ -364,6 +399,7 @@ func clone_shell() -> void:
 				var mat:Material=mesh.get_surface_override_material(i)
 				if mat:RenderingServer.instance_set_surface_override_material(rid,i,mat.get_rid())
 		geometry.append(rid)
+		if mesh.get_instance_id()==exit_leaf_id:exit_door_mesh=rid
 	for body in room.find_children("*","StaticBody3D",true,false):
 		if body.get_world_3d()!=old_world or not (body.collision_layer&1):continue
 		var copy:=StaticBody3D.new()
@@ -380,6 +416,7 @@ func clone_shell() -> void:
 			continue
 		world.add_child(copy)
 		copy.global_transform=doors.get(body.get_instance_id(),body.global_transform)
+		if body.get_instance_id()==exit_body_id:exit_door_actor=copy
 
 func pause_source_audio() -> void:
 	paused_audio.clear()
@@ -396,10 +433,12 @@ func _process(delta:float) -> void:
 		resize_view()
 		update_overlay()
 	if active and not focus_paused and is_instance_valid(emergency):
-		var power:=1. if not found.has(1) else (.63 if restored else .12)
+		var escaping:=escape_waiting()
+		var power:=1. if not found.has(1) else (.28 if escaping else (.63 if restored else .12))
 		for i in room_lights.size():
 			room_lights[i].light_energy=move_toward(room_lights[i].light_energy,base_power[i]*power,delta*.22)
-		emergency.light_energy=move_toward(emergency.light_energy,.77 if restored else .0,delta*.65)
+		emergency.light_energy=move_toward(emergency.light_energy,.83 if escaping else (.77 if restored else .0),delta*.65)
+		emergency.light_color=emergency.light_color.lerp(Color("#e37a5b") if escaping else Color("#ffb579"),minf(1.,delta*2.2))
 		lamp.light_energy=.72*lerpf(.33,1.,smoothstep(0.,.38,charge))
 		var tint:=wearing.color
 		tint.a=move_toward(tint.a,pressure*.37,delta*.55)
@@ -423,6 +462,7 @@ func _physics_process(dt:float) -> void:
 	if not active or focus_paused:return
 	var local:=Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0.,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	advance_movement(local,dt)
+	advance_escape(dt)
 	advance_watcher(dt)
 
 func can_see(from_:Vector3,to_:Vector3) -> bool:
@@ -470,13 +510,18 @@ func advance_watcher(dt:float) -> void:
 	elif not lamp.visible:
 		charge=minf(1.,charge+dt*.29)
 	if charge<=.038:lamp.hide()
+	# A telegraphed pause must protect the player from contact as well
+	# as stopping the silhouette. Otherwise it can catch while frozen.
+	if threat_delay>0.:
+		pressure=maxf(0.,pressure-dt*.52)
+		return
 	var close_enough:=occupied_wing() and distance<1.16 and can_see(camera.global_position,threat.position+Vector3.UP*1.26)
 	var pinned:=occupied_wing() and distance<2.55 and not stalled_by_light
 	pressure=clampf(pressure+dt*(1.50 if close_enough and not stalled_by_light else (.21 if pinned else -.66)),0.,1.)
 	if pressure>=1. and close_enough:
 		checkpoint()
 		return
-	if threat_delay>0. or stalled_by_light:return
+	if stalled_by_light:return
 	var target:Vector3=player.position if occupied_wing() else Vector3(3.70,.04,-1.17)
 	plan_due-=dt
 	if plan_due<=0.:
@@ -485,7 +530,7 @@ func advance_watcher(dt:float) -> void:
 	var travel:=threat_destination-threat.position
 	travel.y=0.
 	if travel.length()<.12:return
-	var pace:=1.22 if not restored else .95
+	var pace:=1.31 if escape_waiting() else (1.22 if not restored else .95)
 	if not occupied_wing():pace=.82
 	var next:=threat.position+travel.limit_length(dt*pace)
 	var side:=travel.normalized().cross(Vector3.UP)*.17
@@ -498,14 +543,14 @@ func advance_watcher(dt:float) -> void:
 	threat.rotation.y=atan2(travel.x,travel.z)
 	step_due-=dt
 	if step_due<=0. and stalk_audio.stream and distance<7.:
-		step_due=.70
+		step_due=.52 if escape_waiting() else .70
 		stalk_audio.volume_db=lerpf(-26.,-18.,clampf(1.-distance/7.,0.,1.))
 		stalk_audio.pitch_scale=.79 if restored else .88
 		stalk_audio.play()
 
-func play_click(at:Vector3,volume:float) -> void:
+func play_click(at:Vector3,volume:float,kind:="switch") -> void:
 	var source:=AudioStreamPlayer3D.new()
-	source.stream=room.sounds.get("switch")
+	source.stream=room.sounds.get(kind)
 	if not source.stream:
 		source.free()
 		return
@@ -527,9 +572,58 @@ func stage_break() -> void:
 	breaker_handle.rotation.z=.30
 	play_click(PANEL,-18.)
 
+func escape_waiting() -> bool:
+	return found.has(2) and escape_route.is_empty()
+
+func advance_escape(dt:float) -> void:
+	var amount:=move_toward(exit_open_fraction,0. if escape_waiting() else 1.,dt*1.53)
+	if not is_equal_approx(amount,exit_open_fraction):
+		exit_open_fraction=amount
+		var pose:=exit_closed_pose.interpolate_with(exit_open_pose,smoothstep(0.,1.,amount))
+		if exit_door_mesh.is_valid():RenderingServer.instance_set_transform(exit_door_mesh,pose)
+		if is_instance_valid(exit_door_actor):exit_door_actor.global_transform=pose
+	if not escape_waiting():return
+	if manual_pressed and can_hold_latch():
+		manual_time+=dt
+		if manual_time>=MANUAL_SECONDS:release_escape("手动门闩")
+	else:
+		manual_pressed=false
+		manual_time=move_toward(manual_time,0.,dt*2.)
+	latch_handle.rotation.x=-.9*minf(1.,manual_time/MANUAL_SECONDS)
+
+func can_hold_latch() -> bool:
+	return camera.global_position.distance_to(LATCH)<1.18 and target_reachable(LATCH)
+
+func release_escape(path:String) -> void:
+	if not escape_waiting():return
+	escape_route=path
+	manual_pressed=false
+	threat_delay=maxf(threat_delay,1.40)
+	if path=="厨房继电器":
+		relay_handle.rotation.z=-.65
+		play_click(RELAY,-12.)
+		history_text="继电器接通，卧室门松开了。走原路回电脑。"
+	else:
+		play_click(LATCH,-14.,"drawer")
+		history_text="门闩撤开。等门让出通道，进去结案。"
+	play_click(LATCH,-19.,"wood")
+	update_overlay()
+
+func second_watch() -> void:
+	history_text="门闩落下。守在门边扳开它，或绕回厨房拨继电器。"
+	threat_delay=maxf(threat_delay,1.35)
+	plan_due=0.
+	play_click(LATCH,-11.,"drawer")
+	play_click(RELAY,-23.)
+
 func checkpoint() -> void:
 	fallbacks+=1
 	found.erase(2)
+	escape_route=""
+	manual_pressed=false
+	manual_time=0.
+	latch_handle.rotation.x=0.
+	relay_handle.rotation.z=0.
 	player.position=RETREAT
 	player.reset_physics_interpolation()
 	player.velocity=Vector3.ZERO
@@ -554,6 +648,9 @@ func target_reachable(at:Vector3) -> bool:
 
 func pick_target() -> int:
 	var goal:=goal_index()
+	if goal==ESCAPE_CHOICE:
+		if can_hold_latch():return MANUAL
+		return REMOTE if target_reachable(RELAY) else -1
 	var at:Vector3=DESK if goal==CLUES.size() else (PANEL if goal==CLUES.size()+1 else CLUES[goal].at)
 	return goal if target_reachable(at) else -1
 
@@ -562,35 +659,54 @@ func goal_index() -> int:
 	if not found.has(1):return 1
 	if not restored:return CLUES.size()+1
 	if not found.has(2):return 2
+	if escape_waiting():return ESCAPE_CHOICE
 	return CLUES.size()
 
 func update_overlay() -> void:
 	if not active:return
 	var goal:=goal_index()
-	var objective:="回卧室电脑结案" if goal==CLUES.size() else ("断电 · 找卧室移门旁的应急配电箱" if goal==CLUES.size()+1 else "异常记录 %d / %d · %s"%[found.size(),CLUES.size(),CLUES[goal].where])
+	var objective:=""
+	match goal:
+		ESCAPE_CHOICE:objective="卧室封锁 · 门边手动扳闩 / 厨房继电器"
+		3:objective="回卧室电脑结案"
+		4:objective="断电 · 找卧室移门旁的应急配电箱"
+		_:objective="异常记录 %d / %d · %s"%[found.size(),CLUES.size(),CLUES[goal].where]
 	for i in CLUES.size():targets[i].visible=i==goal
-	targets[CLUES.size()].visible=goal==CLUES.size()+1
-	targets[-1].visible=goal==CLUES.size()
+	targets[3].visible=goal==4
+	targets[4].visible=goal==ESCAPE_CHOICE
+	targets[5].visible=goal==ESCAPE_CHOICE
+	targets[-1].visible=goal==3
 	briefing.text="夜间校验     /     "+objective
 	var warning:=""
 	if found.has(1):
 		warning="  手电 %d%%"%roundi(charge*100.)
 		if stalled_by_light:warning+=" · 照住它，但别久留"
-		elif pressure>.22:warning+=" · 退回卧室"
+		elif pressure>.22:warning+=(" · 别被堵住" if escape_waiting() else " · 退回卧室")
 		elif charge<.28:warning+=" · 关灯回充"
 	report.text="点击游戏继续，Esc 返回电脑。" if focus_paused else history_text+warning
 	var selected:=pick_target()
 	var task:="对准目标后按 E"
-	if selected>=0:task="E  合上应急开关" if selected==CLUES.size()+1 else ("E  结束校验" if selected==CLUES.size() else "E  读取记录")
+	match selected:
+		MANUAL:task="按住 E  扳开门闩 · %d%%"%roundi(100.*clampf(manual_time/MANUAL_SECONDS,0.,1.))
+		REMOTE:task="E  拨动厨房继电器"
+		4:task="E  合上应急开关"
+		3:task="E  结束校验"
+		0,1,2:task="E  读取记录"
 	controls.text="WASD 行走   ·   鼠标 环顾   ·   "+task+"   ·   F 手电   ·   Esc 退出"
 
 func interact() -> void:
 	var idx:=pick_target()
 	if idx<0:
-		history_text="走近编号并把准星对准它。"
+		history_text="看清目标后再操作。"
+	elif idx==MANUAL:
+		manual_pressed=true
+	elif idx==REMOTE:
+		release_escape("厨房继电器")
+		return
 	elif idx==CLUES.size():
+		var exit_text:="已从%s退出校验。住宅存档未改动。"%escape_route
 		close()
-		room.hud.tell("夜间校验已结束。屋里还是原来的样子。")
+		room.hud.tell(exit_text)
 		return
 	elif idx==CLUES.size()+1:
 		restored=true
@@ -607,7 +723,7 @@ func interact() -> void:
 		if idx==1:
 			stage_break()
 			history_text="电断了。门边有应急开关。手电能挡住它，卧室内可以暂避。"
-		if idx==2:history_text+="  回卧室。别让它靠近。"
+		if idx==2:second_watch()
 	update_overlay()
 
 func _input(event:InputEvent) -> void:
@@ -617,8 +733,11 @@ func _input(event:InputEvent) -> void:
 
 func handle(event:InputEvent) -> void:
 	if not active:return
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventKey and not event.echo:
 		var key:int=event.physical_keycode if event.physical_keycode!=0 else event.keycode
+		if not event.pressed:
+			if key==KEY_E:manual_pressed=false
+			return
 		if key==KEY_ESCAPE:
 			close()
 			return
@@ -641,6 +760,7 @@ func handle(event:InputEvent) -> void:
 func _notification(what:int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and active:
 		focus_paused=true
+		manual_pressed=false
 		if player:player.velocity=Vector3.ZERO
 		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 		update_overlay()

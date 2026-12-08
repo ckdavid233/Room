@@ -4,7 +4,9 @@
 
 ## 从 main 拉取并运行（Windows x64）
 
-`main` 是最新**源码**，不会附上 `Afterlight.exe`。旧的 [v1.3.0 发行包](https://github.com/ckdavid233/Room/releases/tag/v1.3.0) 可以直接试玩，但没有下面的 1.5.x 改进。
+**直接试玩：** 到 [v1.6.0 Windows 试玩版](https://github.com/ckdavid233/Room/releases/tag/v1.6.0) 下载 `Afterlight-1.6.0-Windows-x64.zip`，完整解压后双击 `Afterlight.exe`。无需安装编辑器。不要误下载 GitHub 自动生成的 Source code 包。
+
+`main` 是源代码；想编辑或自己构建时按下文操作。
 
 **准备：** Git、[Python 3.11+](https://www.python.org/downloads/windows/)、[PowerShell 7 (`pwsh`)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)、可用的 `curl.exe`，以及支持 AVX2 等指令的 x64 CPU 和支持 Vulkan 1.2 的显卡驱动。光追显卡不是必需的，无法使用光追时会退回 Forward+ 光栅。[引擎要求与下载](https://github.com/vorvek/Faster-Godot/releases/tag/faster-godot-4.6.4)。首次取引擎和导出模板需要访问 GitHub。
 
@@ -22,6 +24,14 @@ pwsh -NoProfile -File tools/build.ps1
 - **直接编辑运行：** 先完成 `python tools/get_engine.py`，打开 `%LOCALAPPDATA%\AfterlightTools\FasterGodot-4.6.4\Faster-Godot_v4.6.4_win64.exe`，在项目管理器导入 `native/project.godot`，导入完按 F5；也可执行 `& "$env:LOCALAPPDATA\AfterlightTools\FasterGodot-4.6.4\Faster-Godot_v4.6.4_win64.exe" --editor --path .\native`。不要用普通 Godot 替代来复现定制光追。
 - **下载报错：** 在上面的引擎发行页手动下载 `Faster-Godot_v4.6.4_win64.exe.zip` 和 `Faster-Godot_v4.6.4_export_templates.tpz` 到同一个引擎缓存目录，保持原文件名，再跑 `python tools/get_engine.py`。脚本会校验这两个压缩包并解包。缓存与项目分开；重复构建不重复下载已验证的文件。
 - **进游戏：** WASD 移动，鼠标看向物品，E 互动，F1 看全屋，F6 看当前步骤，Esc 暂停。不要只在卧室找内容：木移门通客厅和厨房，厨房旁是洗漱间，客厅玻璃门通阳台。
+
+## 1.6.0：公寓的两面
+
+- **第一次到家。** 按 F1，再按 T 打开可选游览。沿卧室木门、客厅、厨房和阳台自由走动，不锁路线。
+- **修收音机。** 从客厅茶几拿到松脱的调频钮，带到电视柜旁按 F 装回。E 开关、R 调频，玻璃刻度与声音会随收到的信号变化；修复和频段状态保留在存档。
+- **开局画质。** 新存档默认使用混合光追，无法使用光追时退回光栅；旧存档保留自己的画质设置。精致档仍可手动开启。
+- **雨天的阳台。** 雨点落在木板上后有短暂的水纹，靠外侧和遮蔽处的落点不同；晴天关闭整层绘制。
+- **夜间校验第二幕。** 进入方式不变：在卧室电脑前按 E → Y → Enter。客厅之后出现路线选择；不剧透解法。Esc 随时退出，日间存档与恐怖场景隔离。
 
 ## 1.5.2：走出卧室、夜间断电
 

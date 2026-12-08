@@ -3,6 +3,7 @@ extends Node3D
 var home
 var glass:Array[MeshInstance3D]=[]
 var spray:=MultiMeshInstance3D.new()
+var impacts:=MultiMeshInstance3D.new()
 var lamp:=OmniLight3D.new()
 var rain:=AudioStreamPlayer3D.new()
 var lowpass:=AudioEffectLowPassFilter.new()
@@ -38,6 +39,7 @@ func setup(h) -> void:
 	spray.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	spray.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
 	add_child(spray)
+	setup_impacts(rng)
 	var bus:=AudioServer.get_bus_index("Loggia")
 	if bus<0:
 		AudioServer.add_bus();bus=AudioServer.bus_count-1
@@ -49,6 +51,40 @@ func setup(h) -> void:
 	rain.stream=preload("res://audio/rain.ogg");rain.stream.loop=true
 	rain.unit_size=2.3;rain.max_distance=12.
 	tick(.25)
+func setup_impacts(rng:RandomNumberGenerator) -> void:
+	var splash:=QuadMesh.new()
+	splash.size=Vector2(.20,.20)
+	splash.orientation=PlaneMesh.FACE_Y
+	var film:=ShaderMaterial.new()
+	film.shader=preload("res://home/loggia_impact.gdshader")
+	film.render_priority=-2
+	splash.material=film
+	var batch:=MultiMesh.new()
+	batch.transform_format=MultiMesh.TRANSFORM_3D
+	batch.use_custom_data=true
+	batch.mesh=splash
+	batch.instance_count=34
+	for i in batch.instance_count:
+		# Most water lands by the outer railing and under the open slats.
+		var x:=rng.randf_range(3.61,8.84)
+		var z:=rng.randf_range(4.08,4.72) if i<25 else rng.randf_range(3.55,4.13)
+		var radius:=rng.randf_range(.40,1.06)
+		var basis:=Basis(Vector3.UP,rng.randf_range(-.19,.23)).scaled(Vector3.ONE*radius)
+		batch.set_instance_transform(i,Transform3D(basis,Vector3(x,.0003,z)))
+		batch.set_instance_custom_data(i,Color(rng.randf(),rng.randf(),rng.randf(),1.))
+	batch.custom_aabb=AABB(Vector3(3.49,-.003,3.43),Vector3(5.43,.04,1.36))
+	impacts.multimesh=batch
+	impacts.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	impacts.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+	impacts.hide()
+	add_child(impacts)
+
+func sync_impacts(wet_value:float) -> void:
+	impacts.visible=wet_value>.035
+	if impacts.visible:
+		var mat:ShaderMaterial=impacts.multimesh.mesh.material
+		mat.set_shader_parameter("wetness",wet_value)
+
 func pane(parent:Node3D,p:Vector3,size_:Vector2,phase:float,turn:=0.) -> void:
 	var quad:=QuadMesh.new();quad.size=size_
 	var wet_mat:=ShaderMaterial.new();wet_mat.shader=preload("res://atmosphere/rain_glass.gdshader")
@@ -71,6 +107,7 @@ func tick(dt:float) -> void:
 	wet=f;aperture=opened
 	var live:=wet>.012
 	spray.visible=live
+	sync_impacts(wet)
 	for m in glass:
 		m.visible=live
 		if live:m.material_override.set_shader_parameter("wetness",wet)

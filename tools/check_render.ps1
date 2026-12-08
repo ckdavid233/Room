@@ -3,7 +3,7 @@ param(
     [switch]$Source,
     [switch]$LegacyFilm,
     [ValidateRange(0.25,1.0)][double]$FixedScale,
-    [ValidateSet('all','life','fridge','herb','paper','grinder','embodiment','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
+    [ValidateSet('all','life','fridge','herb','radio','paper','grinder','embodiment','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -24,6 +24,7 @@ if ($Suite -eq 'life') { $options += '--life-detail-check' }
 if ($Suite -eq 'fridge') { $options += '--fridge-check' }
 if ($Suite -eq 'paper') { $options += '--paper-check' }
 if ($Suite -eq 'herb') { $options += '--herb-check' }
+if ($Suite -eq 'radio') { $options += '--radio-check' }
 if ($Suite -eq 'grinder') { $options += '--grinder-check' }
 if ($Suite -eq 'embodiment') { $options += '--embodiment-check' }
 if ($Suite -eq 'resolve') { $options += '--resolve-check' }

@@ -43,6 +43,7 @@ var last_portal_minute:=-1
 var steam:MeshInstance3D
 var cold_storage=preload("res://home/fridge_storage.gd").new()
 var herbs=preload("res://home/herb_care.gd").new()
+var radio_repair=preload("res://home/radio_repair.gd").new()
 func setup(game,prepared:PackedScene) -> void:
 	room=game
 	d=room.s.home
@@ -85,6 +86,8 @@ func setup(game,prepared:PackedScene) -> void:
 	washroom_life.setup(self)
 	add_child(herbs)
 	herbs.setup(self)
+	add_child(radio_repair)
+	radio_repair.setup(self)
 	refresh_appliances()
 func item(key:String) -> MeshInstance3D:return nodes[key]
 func block(p:Vector3,size_:Vector3,key:="") -> StaticBody3D:
@@ -285,6 +288,7 @@ func prompt(action:String) -> String:
 	if key in BREAKFAST_KEYS:return kitchen.prompt(key)
 	if key in washroom_life.KEYS:return washroom_life.prompt(key)
 	if key in ["herb_can","herb_pot"]:return herbs.prompt(key)
+	if key.begins_with("radio_"):return radio_repair.prompt(key)
 	match key:
 		"oven":return "E   "+("合上烤箱门" if d.oven else "拉开烤箱门")
 		"door","bathdoor":return "E   "+("合上" if d[key] else "推开")+("卧室移门" if key=="door" else "浴室移门")
@@ -303,6 +307,9 @@ func use(action:String,alternate:=false) -> void:
 		var rocker:=item("Rocker"+key.trim_prefix("light_"))
 		room.hands.touch_node(rocker,Vector3.ZERO,"press",.44)
 		lighting.change(key.trim_prefix("light_"),alternate)
+		return
+	if key.begins_with("radio_"):
+		radio_repair.use(key,alternate)
 		return
 	if alternate:
 		if key=="filter":household.coffee.use(key,true)

@@ -70,6 +70,11 @@ func run(game) -> void:
 		get_tree().quit(0 if failed.is_empty() else 1)
 		return
 	var args:=OS.get_cmdline_user_args()
+	if args.has("--radio-check"):
+		await preload("res://home/radio_repair_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
 	if args.has("--herb-check"):
 		await preload("res://home/herb_care_checks.gd").new().run(self,room)
 		print("QA RESULT ", "PASS" if failed.is_empty() else failed)

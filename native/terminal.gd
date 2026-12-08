@@ -561,7 +561,7 @@ func _draw_night_audit() -> void:
 	_label("存档外的独立故事",80,123,18,Color("#ceb79a"),mono)
 	_label("夜 间 校 验",77,219,53,CREAM,serif)
 	_label("床头钟慢了一拍。断电以后，厨房里的水声还在。",80,275,22,CREAM)
-	_label("找到卧室外的应急开关。别让影子跟你进屋。",80,318,20,Color("#d7c4a9"))
+	_label("恢复应急电。门闩落下后，自己选择回卧室的路。",80,318,20,Color("#d7c4a9"))
 	_label("含昏暗场景、追逐和空间声音。不修改住宅存档，Esc 随时退出。",80,357,17,Color("#ddbc92"))
 	_rounded(Rect2(77,413,282,63),5,Color("#d0ad7f"))
 	_label("进入夜间校验   Enter",96,452,22,INK,bold)
