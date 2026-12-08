@@ -122,6 +122,8 @@ func run(t,room) -> void:
 	t.check(m.finger is Vector3 and m.wipe.get_pixel(roundi(uv.x*192),roundi(uv.y*410)).r<.12 and m.wipe.get_pixel(152,99).r>.9,"finger clears only the continuous path drawn through the fog")
 	await t.settle(6)
 	t.check(room.hands.grip_kind=="point" and room.hands.contact_error<.030,"first-person fingertip follows the same contact that wipes the glass")
+	t.check(room.hands.mirror_clearance>=.006 and room.hands.mirror_clearance<.025,"the pointing fingertip stays just outside the glass surface")
+	t.check((m.reflected.cull_mask & (1<<7))==0,"the reflected player renders one articulated hand without the viewmodel duplicate")
 	t.check(actor.ids.has("finger2-3_R"),"reflecting resident has articulated fingers")
 	if actor.rocketbox_shell:
 		var side:="L" if room.hands.left else "R"
@@ -132,6 +134,8 @@ func run(t,room) -> void:
 	var writing_point:Vector3=m.finger
 	t.check(actor.glance_weight>.65 and actor.mirror_focus_target().distance_to(writing_point)<.19,"resident tracks the drawing fingertip rather than staring ahead")
 	await t.shot("38-writing-on-glass")
+	if OS.get_environment("AFTERLIGHT_HAND_RT")=="1":
+		await rt_hand(t,room,p)
 	press.pressed=false
 	room._unhandled_input(press)
 	await room.get_tree().create_timer(.38).timeout
@@ -146,6 +150,9 @@ func run(t,room) -> void:
 	t.check(not m.visible_to_eye and previous==m.update_count and m.gate.render_target_update_mode==SubViewport.UPDATE_DISABLED,"turning away stops mirror redraws")
 
 	await washroom(t,room,m)
+	if OS.get_environment("AFTERLIGHT_PORTRAIT_COMPARE")=="1":
+		await rocketbox_portrait(t,room,m)
+
 
 func washroom(t,room,m) -> void:
 	var original_gate:SubViewport=m.gate
@@ -195,3 +202,58 @@ func washroom(t,room,m) -> void:
 	await t.face(Vector3(1.98,.02,1.45),m.center())
 	await t.settle(18)
 	t.check(m.gate==original_gate and m.surface.visible and not m.vanity.visible and not m.previous_vanity,"returning to the bedroom switches the same viewport back to the arched glass")
+
+## Opt-in native RT before/after; normal QA and ordinary sessions stay on Q1.
+func rt_hand(t,room,p:Vector2) -> void:
+	room.s.quality=3
+	room.configure_quality()
+	await t.settle(4)
+	var overrides:Array=[]
+	for mesh in room.hands.model.find_children("*","MeshInstance3D",true,false):
+		for i in mesh.mesh.get_surface_count():
+			var material:Material=mesh.get_surface_override_material(i)
+			if material:
+				overrides.append([mesh,i,material])
+				mesh.set_surface_override_material(i,null)
+	await t.settle(12)
+	print("QA HAND RT mode=",room.quality_in_use," enabled=",room.env.get("rtgi_enabled"))
+	await t.shot("38a-native-path-hand-before")
+	for state in overrides:state[0].set_surface_override_material(state[1],state[2])
+	await t.settle(12)
+	await t.shot("38b-native-path-hand-after")
+	for i in 13:
+		var motion:=InputEventMouseMotion.new()
+		motion.position=p+Vector2(i*8.,25.*sin(i*.4))
+		room._unhandled_input(motion)
+		await t.settle(1)
+	await t.shot("38c-native-path-hand-moving")
+	room.s.quality=1
+	room.configure_quality()
+
+func rocketbox_portrait(t,room,m) -> void:
+	var actor=m.resident
+	var expected:bool=OS.get_environment("AFTERLIGHT_ROCKETBOX_PORTRAIT_BEFORE")!="1"
+	t.check(actor.uses_rocketbox() and actor.portrait_enabled()==expected and actor.rocketbox_blinks.size()==2,"portrait selects the expected Rocketbox asset without changing either authored blink")
+	room.clockwork.set_process(false)
+	room.s.lamp=false
+	room.clockwork.set_minute(1313.)
+	room.apply_hour()
+	room.home.d.circuits.Bedroom=3
+	await t.face(Vector3(1.98,.02,1.45),m.center())
+	await t.settle(10)
+	key(room,KEY_E)
+	await room.get_tree().create_timer(.86).timeout
+	await t.settle(10)
+	t.check(room.home.lighting.level.Bedroom>2.8 and room.mode=="mirror","exact mirror pose with bedroom ceiling light on and desk lamp off")
+	var tag:="after" if expected else "before"
+	var light_on:float=m.resident_bounce.light_energy
+	await t.shot("rocketbox-portrait-"+tag+"-2153")
+	room.home.d.circuits.Bedroom=0
+	await room.get_tree().create_timer(.86).timeout
+	await t.settle(9)
+	if expected:t.check(light_on>.52 and m.resident_bounce.light_energy<.08,"private face bounce follows the actual bedroom circuit and stays dark when it is off")
+	room.clockwork.set_minute(946.)
+	room.apply_hour()
+	await t.settle(18)
+	await t.shot("rocketbox-portrait-"+tag+"-day")
+	key(room,KEY_E)

@@ -270,7 +270,7 @@ func hud() -> void:
 			paper_sign("action",str(room.prompt),sign_y,17)
 		if not room.forest_visit.active:room.guide.nav(self)
 		var controls:="WASD  移动       E  互动       P  相机       J  光影手记       F1  手册       F7  居家手记"
-		if room.forest_visit.active:controls="WASD  漫步       E  返回路牌       F6  指南"
+		if room.forest_visit.active:controls="WASD  漫步       E  返回前院       F6  指南"
 		elif room.s.recorder:controls+="       V  收音"
 		line_text(Vector2(34,size.y-35),controls,16)
 		line_text(Vector2(size.x-220,size.y-35),"Esc   返回前院" if room.forest_visit.active else "Esc   暂停",15,PALE,sans,182,HORIZONTAL_ALIGNMENT_RIGHT)

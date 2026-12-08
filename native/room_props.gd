@@ -10,6 +10,8 @@ var distance:=.76
 var orienting:=false
 var aim_rotation:=Quaternion.IDENTITY
 var keep_rotation:=false
+# Reused to avoid allocating the query each grabbed frame.
+var carry_query:=PhysicsShapeQueryParameters3D.new()
 
 func material(color: String, roughness: float = 0.6, metallic: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -125,6 +127,11 @@ func setup(saved: Dictionary, person: CharacterBody3D) -> void:
 	handle.outer_radius=.039
 	var h:=visual(mug,handle,glaze,Vector3(.054,0,0))
 	h.rotation.x=PI/2
+	# Two rounded pieces approximate the visible handle without filling the finger hole.
+	for y:float in [-.018,.018]:
+		var knuckle:=SphereShape3D.new()
+		knuckle.radius=.019
+		collision(mug,knuckle,Vector3(.075,y,0.))
 	# Centre of the torus cross-section at the outer edge of the handle.
 	mug.set_meta("grip_point",Vector3(.0855,0.,0.))
 	mug.set_meta("grip_close",.94)
@@ -193,6 +200,54 @@ func hand_ray(camera:Camera3D,reach:float,view_offset:=Vector3.ZERO) -> Dictiona
 	q.exclude=[held.get_rid(),player.get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
+func world_clearance(at:Transform3D) -> bool:
+	var space:=get_world_3d().direct_space_state
+	carry_query.exclude=[held.get_rid(),player.get_rid()]
+	carry_query.collision_mask=held.collision_mask
+	carry_query.margin=.001
+	for node in held.get_children():
+		if node is not CollisionShape3D or node.disabled or node.shape==null:continue
+		carry_query.shape=node.shape
+		carry_query.transform=at*node.transform
+		if not space.intersect_shape(carry_query,1).is_empty():return false
+	return true
+
+func sweep_fraction(from:Transform3D,motion:Vector3) -> float:
+	if motion.length_squared()<.0000005:return 1.
+	var space:=get_world_3d().direct_space_state
+	var fraction:=1.0
+	carry_query.exclude=[held.get_rid(),player.get_rid()]
+	carry_query.collision_mask=held.collision_mask
+	carry_query.margin=.002
+	carry_query.motion=motion
+	for node in held.get_children():
+		if node is not CollisionShape3D or node.disabled or node.shape==null:continue
+		carry_query.shape=node.shape
+		carry_query.transform=from*node.transform
+		var travel:=space.cast_motion(carry_query)
+		if travel.size()==2:fraction=minf(fraction,travel[0])
+	carry_query.motion=Vector3.ZERO
+	return fraction
+
+func support_width(shape:Shape3D) -> Vector2:
+	if shape is CylinderShape3D or shape is SphereShape3D:return Vector2.ONE*maxf(.008,shape.radius*.38)
+	if shape is BoxShape3D:return Vector2(shape.size.x,shape.size.z)*.21
+	if shape is ConvexPolygonShape3D:
+		var ext:=Vector2.ZERO
+		for pt:Vector3 in shape.points:ext=ext.max(Vector2(absf(pt.x),absf(pt.z)))
+		return ext*.36
+	return Vector2(.02,.02)
+
+func stable_support(point:Vector3,basis:Basis,width:Vector2) -> bool:
+	var rays:=get_world_3d().direct_space_state
+	var valid:=0
+	for local:Vector3 in [Vector3(width.x,0.,0.),Vector3(-width.x,0.,0.),Vector3(0.,0.,width.y),Vector3(0.,0.,-width.y)]:
+		var s:=point+basis*local
+		var ray:=PhysicsRayQueryParameters3D.create(s+Vector3.UP*.034,s-Vector3.UP*.035,held.collision_mask,[held.get_rid(),player.get_rid()])
+		var hit:=rays.intersect_ray(ray)
+		if not hit.is_empty() and hit.normal.y>.78 and absf(hit.position.y-point.y)<.028:valid+=1
+	return valid>=3
+
 func place_on_surface(camera:Camera3D) -> bool:
 	if not held:return false
 	var hit:=hand_ray(camera,2.25)
@@ -209,11 +264,7 @@ func place_on_surface(camera:Camera3D) -> bool:
 	# Leave 2 mm of clearance to the collider to avoid a visible drop on F.
 	var clearance:=.002 if held.get_meta("mug_handle",false) else .008
 	var pose:=Transform3D(Basis(Vector3.UP,held.rotation.y),hit.position+Vector3.UP*(offset+clearance))
-	var q:=PhysicsShapeQueryParameters3D.new()
-	q.shape=shape
-	q.transform=pose
-	q.exclude=[held.get_rid(),player.get_rid()]
-	if not get_world_3d().direct_space_state.intersect_shape(q,1).is_empty():return false
+	if not world_clearance(pose) or not stable_support(hit.position,pose.basis,support_width(shape)):return false
 	var b:=held
 	put_down(b,pose)
 	return true
@@ -246,14 +297,22 @@ func follow(camera:Camera3D,delta:float) -> void:
 		if not barrier.is_empty():target=barrier.position+barrier.normal*.075
 		# Slightly stiffer, time-based tracking: the item stays physical and
 		# collidable, but catches up promptly after a small camera move.
-		var velocity:Vector3=((target-held.position)*17.).limit_length(3.2)
-		held.linear_velocity=held.linear_velocity.lerp(velocity,1.-exp(-32.*delta))
+		var velocity:Vector3=((target-held.global_position)*17.).limit_length(3.2)
+		var eased:=held.linear_velocity.lerp(velocity,1.-exp(-32.*delta))
+		# Trace the entire held object for the next tick, including the mug handle.
+		# An obstruction stops motion without teleporting or releasing the prop.
+		held.linear_velocity=eased*sweep_fraction(held.global_transform,eased*delta)
 		if keep_rotation or mug:
 			var turn:Quaternion=(aim_rotation*held.global_basis.get_rotation_quaternion().inverse()).normalized()
 			if turn.w<0:turn=-turn
 			var angle:=turn.get_angle()
 			var spin:=turn.get_axis()*minf(angle*12.,6.) if angle>.003 else Vector3.ZERO
-			held.angular_velocity=held.angular_velocity.lerp(spin,1.-exp(-18.*delta))
+			var eased_spin:=held.angular_velocity.lerp(spin,1.-exp(-18.*delta))
+			if eased_spin.length_squared()>.001:
+				var step:=Quaternion(eased_spin.normalized(),eased_spin.length()*delta)
+				var next_pose:=Transform3D(Basis(step)*held.global_basis,held.global_position)
+				if not world_clearance(next_pose):eased_spin=Vector3.ZERO
+			held.angular_velocity=eased_spin
 		else:held.angular_velocity*=.86
 		if held.position.distance_to(player.position)>2.4:
 			release()

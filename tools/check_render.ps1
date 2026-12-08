@@ -7,7 +7,7 @@ param(
     [switch]$WindProof,
     [switch]$BotanicProof,
     [ValidateRange(0.25,1.0)][double]$FixedScale,
-    [ValidateSet('all','life','fridge','herb','radio','arcade','outdoors','courtyard','forest','lounge','interior_materials','garden','wildlife','cipher','record_transmission','water','paper','grinder','embodiment','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
+    [ValidateSet('all','life','furniture','fridge','herb','radio','arcade','outdoors','courtyard','forest','lounge','interior_materials','garden','wildlife','cipher','record_transmission','water','paper','grinder','embodiment','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -25,6 +25,7 @@ if ($Source) { $options += @('--path',(Join-Path $projectRoot 'native')) }
 $options += @('--','--qa')
 if ($PSBoundParameters.ContainsKey('FixedScale')) { $options += ('--fixed-scale=' + $FixedScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
 if ($Suite -eq 'life') { $options += '--life-detail-check' }
+if ($Suite -eq 'furniture') { $options += '--furniture-contact-check' }
 if ($Suite -eq 'fridge') { $options += '--fridge-check' }
 if ($Suite -eq 'paper') { $options += '--paper-check' }
 if ($Suite -eq 'herb') { $options += '--herb-check' }

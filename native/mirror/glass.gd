@@ -255,6 +255,16 @@ func project(cam:Camera3D,moving:=false) -> void:
 	else:
 		resident_bounce.light_color=Color(.97,.96,.92)
 		resident_bounce.global_position=to_global(Vector3(-.42,.54,.12))
+		if resident.portrait_enabled() and room.mode=="mirror":
+			# The reflected raster scenario has zero indirect bounce. Use
+			# the actual bedroom circuit as well as the separate desk lamp;
+			# previously the portrait went dark with the ceiling light on.
+			var bedroom:float=room.home.lighting.level.get("Bedroom",0.)/3.
+			var actual:=maxf(bedroom,.55 if room.s.lamp else 0.)
+			resident_bounce.light_energy=(.19 if not dim else .024)+(actual*.61 if dim else actual*.17)
+			resident_bounce.light_color=Color("#fff1dd") if dim and actual>.04 else Color("#f3f4f6")
+			resident_bounce.global_position=to_global(Vector3(-.30,.37,.24))
+			resident_bounce.visible=true
 	var at:=optical_center()
 	var basis_:=optical_basis()
 	var n:=basis_.z.normalized()
@@ -360,6 +370,29 @@ func input(event:InputEvent) -> void:
 				silver.set_shader_parameter("mist",0.)
 				room.sfx("linen",center(),-13.)
 
+func publish_reactive_glass(active:bool) -> void:
+	if room.quality_in_use!=3:return
+	var region:=Rect2()
+	if active:
+		var cam:Camera3D=room.camera
+		var basis_:=optical_basis()
+		var middle:=optical_center()
+		var half:=pane_size()*.5
+		var viewport_size:=cam.get_viewport().get_visible_rect().size
+		if viewport_size.x>=1. and viewport_size.y>=1. and cam.global_position.distance_squared_to(middle)<6.76:
+			var first:=true
+			var valid:=true
+			for corner:Vector2 in [Vector2(-1.,-1.),Vector2(-1.,1.),Vector2(1.,-1.),Vector2(1.,1.)]:
+				var at:=middle+basis_.x*(half.x*corner.x)+basis_.y*(half.y*corner.y)
+				if cam.is_position_behind(at):
+					valid=false
+					break
+				var pixel:=cam.unproject_position(at)/viewport_size
+				region=Rect2(pixel,Vector2.ZERO) if first else region.expand(pixel)
+				first=false
+			region=region.grow(.004).intersection(Rect2(0.,0.,1.,1.)) if valid else Rect2()
+	room.finish_resolve.set_reactive_mirror(region)
+
 func _process(delta:float) -> void:
 	if not room or not room.ready_for_play:return
 	if DisplayServer.get_name()=="headless":return
@@ -375,6 +408,7 @@ func _process(delta:float) -> void:
 	var active_view:bool=not room.get_viewport().disable_3d and room.mode not in ["sleep","post_folio","post_read","harbour_ticket","lab","journal","ferry_notes","inspect","computer","tea"]
 	vanity_active=active_view and room.mode!="mirror" and vanity_needed(room.camera)
 	visible_to_eye=active_view and (vanity_active or needed(room.camera))
+	publish_reactive_glass(visible_to_eye)
 	var see_feet:bool=active_view and room.mode=="play" and room.pitch<-.59 and bool(room.s.hand)
 	if see_feet:resident.pose(delta)
 	resident.render_lower(see_feet)

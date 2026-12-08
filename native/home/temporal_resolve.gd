@@ -11,7 +11,7 @@ layout(set=0,binding=1) uniform sampler2D scene_depth;
 layout(rg16f,set=0,binding=2) uniform readonly image2D motion;
 layout(set=0,binding=3) uniform sampler2D previous_light;
 layout(rgba16f,set=0,binding=4) uniform writeonly image2D result;
-layout(push_constant,std430) uniform Parameters { uint previous_valid; float blend; uint pad0; uint pad1; } params;
+layout(push_constant,std430) uniform Parameters { uint previous_valid; float blend; uint pad0; uint pad1; vec4 reactive_mirror; } params;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){
 	ivec2 pos=ivec2(gl_GlobalInvocationID.xy),extent=imageSize(current_light);
@@ -22,7 +22,12 @@ void main(){
 	float depth=texelFetch(scene_depth,pos,0).x;
 	vec2 velocity=imageLoad(motion,pos).xy;
 	vec2 prior_uv=uv+velocity;
-	bool inside=params.previous_valid!=0u && depth>0. && all(greaterThan(prior_uv,inv_size)) && all(lessThan(prior_uv,vec2(1.)-inv_size));
+	// The mirror texture has its own camera. Its contents can move while
+	// this world sees a stationary glass plane with zero velocity.
+	bool mirror=all(greaterThanEqual(uv,params.reactive_mirror.xy)) &&
+		all(lessThan(uv,params.reactive_mirror.zw));
+	bool inside=!mirror && params.previous_valid!=0u && depth>0. &&
+		all(greaterThan(prior_uv,inv_size)) && all(lessThan(prior_uv,vec2(1.)-inv_size));
 	if(!inside){imageStore(result,pos,vec4(center,depth));return;}
 	vec4 prev=textureLod(previous_light,prior_uv,0.);
 	float depth_error=abs(prev.a-depth)/max(depth,.0005);
@@ -71,6 +76,7 @@ var pipelines:Array[RID]=[]
 var sampler:RID
 var gate:=Mutex.new()
 var revision:=0
+var reactive_mirror:=Rect2()
 var used_revision:=-1
 var index:=0
 var warned:=false
@@ -83,6 +89,10 @@ func _init() -> void:
 func invalidate() -> void:
 	gate.lock()
 	revision+=1
+	gate.unlock()
+func set_reactive_mirror(rect:Rect2) -> void:
+	gate.lock()
+	reactive_mirror=rect
 	gate.unlock()
 func prepare() -> bool:
 	if warned:return false
@@ -130,16 +140,21 @@ func _render_callback(stage:int,data:RenderData) -> void:
 	if not first.is_valid() or not second.is_valid():return
 	gate.lock()
 	var current:=revision
+	var reactive:=reactive_mirror
 	gate.unlock()
 	var push:=PackedByteArray()
-	push.resize(16)
+	push.resize(32)
 	push.encode_u32(0,int(not fresh and used_revision==current))
 	push.encode_float(4,.73)
+	push.encode_float(16,reactive.position.x)
+	push.encode_float(20,reactive.position.y)
+	push.encode_float(24,reactive.end.x)
+	push.encode_float(28,reactive.end.y)
 	used_revision=current
 	var list:=rd.compute_list_begin()
 	rd.compute_list_bind_compute_pipeline(list,pipelines[0])
 	rd.compute_list_bind_uniform_set(list,first,0)
-	rd.compute_list_set_push_constant(list,push,16)
+	rd.compute_list_set_push_constant(list,push,push.size())
 	rd.compute_list_dispatch(list,ceili(extent.x/8.),ceili(extent.y/8.),1)
 	rd.compute_list_add_barrier(list)
 	rd.compute_list_bind_compute_pipeline(list,pipelines[1])

@@ -3,6 +3,8 @@ const LAYER:=1<<13
 const FIRST_PERSON_LAYER:=1<<14
 const BODY_SCENE:="res://mirror/resident.glb"
 const ROCKETBOX_SCENE:="res://mirror/rocketbox_male04.glb"
+const ROCKETBOX_PORTRAIT_SCENE:="res://mirror/rocketbox_male04_portrait.glb"
+const PORTRAIT_ROUGH=preload("res://mirror/rocketbox-portrait-skin-rough.png")
 var body_scene:=BODY_SCENE
 var rocketbox_shell:MeshInstance3D
 var rocketbox_blinks:Dictionary={}
@@ -38,10 +40,17 @@ var groom:MeshInstance3D
 var glance_weight:=0.
 var glance_point:=Vector3.ZERO
 
+func portrait_enabled() -> bool:
+	return body_scene==ROCKETBOX_PORTRAIT_SCENE
+
+func uses_rocketbox() -> bool:
+	return body_scene in [ROCKETBOX_SCENE,ROCKETBOX_PORTRAIT_SCENE]
+
 func setup(game) -> void:
 	room=game
 	if (room.s.rocketbox_avatar or "--rocketbox-resident" in OS.get_cmdline_user_args()) and ResourceLoader.exists(ROCKETBOX_SCENE):
-		body_scene=ROCKETBOX_SCENE
+		var baseline:bool=OS.get_environment("AFTERLIGHT_ROCKETBOX_PORTRAIT_BEFORE")=="1" or "--rocketbox-portrait-before" in OS.get_cmdline_user_args()
+		body_scene=ROCKETBOX_PORTRAIT_SCENE if not baseline and ResourceLoader.exists(ROCKETBOX_PORTRAIT_SCENE) else ROCKETBOX_SCENE
 	room.camera.cull_mask&=~LAYER
 	if DisplayServer.get_name()!="headless":
 		requested=ResourceLoader.load_threaded_request(body_scene)==OK
@@ -77,6 +86,12 @@ func load_body() -> bool:
 					hair.metallic_specular=.035
 					hair.roughness=.92
 					hair.roughness_texture=null
+					if portrait_enabled():
+						hair.alpha_scissor_threshold=.44
+						hair.anisotropy_enabled=true
+						hair.anisotropy=.24
+						hair.roughness=.86
+						hair.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 					part.set_surface_override_material(j,hair)
 				elif original and original.resource_name.ends_with("_head"):
 					var face:=original.duplicate() as StandardMaterial3D
@@ -85,7 +100,23 @@ func load_body() -> bool:
 					face.metallic_specular=.20
 					face.subsurf_scatter_enabled=true
 					face.subsurf_scatter_strength=.11
+					if portrait_enabled():
+						face.roughness_texture=PORTRAIT_ROUGH
+						face.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+						face.roughness=1.
+						face.metallic_specular=.25
+						face.normal_scale=.46
+						face.subsurf_scatter_strength=.095
+						face.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 					part.set_surface_override_material(j,face)
+				elif original and original.resource_name.ends_with("_body") and portrait_enabled():
+					var fabric:=original.duplicate() as StandardMaterial3D
+					fabric.normal_scale=.49
+					fabric.roughness=.82
+					fabric.metallic=0.
+					fabric.metallic_specular=.19
+					fabric.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					part.set_surface_override_material(j,fabric)
 		if str(part.name).begins_with("WardrobeLower"):
 			part.hide()
 			lower_meshes.append(part)
@@ -240,13 +271,18 @@ func match_hand() -> void:
 	var elbow:="lowerarm01_"+side
 	var upper:="upperarm01_"+side
 	var start:=skeleton.get_bone_global_pose(ids[upper]).origin
-	var reach_weight:=smoothstep(.28,.54,pose_.origin.distance_to(start))*smoothstep(.1,.75,float(hand.fade))
+	var pose_weight:=smoothstep(.13,.89,float(hand.fade))
+	var old_wrist:=skeleton.get_bone_global_pose(ids[wrist])
+	var reach_weight:=smoothstep(.28,.54,pose_.origin.distance_to(start))*pose_weight
 	var signed_side:=-1. if hand.left else 1.
 	# Let the shoulder lead a long reach. The wrist still resolves to the
 	# same physical contact transform used in the first-person view.
 	rotate_rest("clavicle_"+side,Vector3.RIGHT,-.09*reach_weight,0.,signed_side*.18*reach_weight)
-	solve_limb(upper,elbow,wrist,pose_.origin,Vector3(.85 if hand.left else -.85,-1.,.24))
-	var palm:Basis=pose_.basis*wrist_binding[side]
+	solve_limb(upper,elbow,wrist,old_wrist.origin.lerp(pose_.origin,pose_weight),Vector3(.85 if hand.left else -.85,-1.,.24))
+	# The imported skeleton carries tiny nonuniform scale. Blend rotations
+	# on their orthonormal bases, not on a scaled pose basis.
+	var want:Basis=(pose_.basis*wrist_binding[side]).orthonormalized()
+	var palm:Basis=old_wrist.basis.orthonormalized().slerp(want,pose_weight)
 	var before:=skeleton.get_bone_global_pose(ids[wrist])
 	var axis:=(before.origin-skeleton.get_bone_global_pose(ids[elbow]).origin).normalized()
 	var roll:=(palm.get_rotation_quaternion()*before.basis.get_rotation_quaternion().inverse()).normalized()

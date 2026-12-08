@@ -25,6 +25,7 @@ var tv=preload("res://home/television.gd").new()
 var frac:Dictionary={}
 var leaves:Dictionary={}
 var stalled:Dictionary={}
+var leaf_contact:=PhysicsShapeQueryParameters3D.new()
 var shower_sound:=AudioStreamPlayer3D.new()
 var washroom_life=preload("res://home/washroom_life.gd").new()
 var water=preload("res://home/shower_motion.gd").new()
@@ -203,7 +204,7 @@ func build_leaf(key:String) -> void:
 	shape.size=sz
 	room.props.collision(body,shape,offset)
 	var node:=item(HINGES[key][0])
-	leaves[key]={"body":body,"model":node,"closed":node.position,"offset":offset,"size":sz}
+	leaves[key]={"body":body,"model":node,"closed":node.position,"offset":offset,"size":sz,"shape":shape}
 func leaf_pose(key:String,f:float) -> Transform3D:
 	var origin:Vector3=leaves[key].closed
 	var distance:float=HINGES[key][1]*smoothstep(0,1,f)
@@ -214,21 +215,32 @@ func move_leaf(key:String,f:float) -> void:
 	var pose:=leaf_pose(key,f)
 	leaves[key].model.transform=pose
 	leaves[key].body.transform=pose
-func obstructed(key:String,next:float) -> bool:
-	var local:Vector3=leaf_pose(key,next).affine_inverse()*room.player.position
-	var diff:Vector3=(local-Vector3(leaves[key].offset)).abs()-Vector3(leaves[key].size)*.5
-	return Vector2(maxf(0.,diff.x),maxf(0.,diff.z)).length_squared()<.22*.22
+func leaf_obstacle(key:String,next:float) -> String:
+	var leaf:Dictionary=leaves[key]
+	var pose:=leaf_pose(key,next)
+	# Use the same leaf and pose as the visible moving door. Ignore the cabinet
+	# shell, but stop for the player and loose objects before moving into them.
+	leaf_contact.shape=leaf.shape
+	leaf_contact.transform=pose.translated_local(leaf.offset)
+	leaf_contact.margin=.003
+	var own:AnimatableBody3D=leaf.body
+	leaf_contact.exclude=[own.get_rid()]
+	for hit:Dictionary in get_world_3d().direct_space_state.intersect_shape(leaf_contact,48):
+		if hit.collider==room.player:return "player"
+		if hit.collider is RigidBody3D:return "prop"
+	return ""
 func _physics_process(dt:float) -> void:
 	if not room or not room.ready_for_play:return
 	for key in HINGES:
 		var goal:=float(bool(d[key]))
 		if is_equal_approx(frac[key],goal):continue
 		var next:=move_toward(float(frac[key]),goal,dt*1.46)
-		if obstructed(key,next):
+		var obstruction:=leaf_obstacle(key,next)
+		if obstruction!="":
 			if not stalled[key]:
 				stalled[key]=true
 				d[key]=not d[key]
-				room.hud.tell("门边需要留一点空间。")
+				room.hud.tell("门被物件挡住了，先移开再试。" if obstruction=="prop" else "先往后退一点，让开门的路径。")
 				room.save_game()
 		else:
 			stalled[key]=false
@@ -289,7 +301,7 @@ func prompt(action:String) -> String:
 		"balcony":return "E   "+("关上" if d.balcony else "推开")+"阳台玻璃门"
 		"fridge":return "E   "+("关上冷藏门" if d.fridge else "拉开冰箱")
 		"tv":return "E   "+("关闭电视" if d.tv else "打开电视")+"     R   换台"
-		"sofa":return "E   在沙发坐下"
+		"sofa":return "E   在沙发坐下" if can_sit_sofa() else "走到沙发正面坐下"
 		"patioseat":return "E   坐到阳台听院子里的声音"
 		"lantern":return "E   "+("熄灭" if d.lantern else "点亮")+"阳台提灯"
 		"shower":return "E   "+("关上花洒" if d.shower else "打开花洒")
@@ -357,8 +369,17 @@ func set_channel(which:int) -> void:
 	room.sfx("switch",Vector3(9.1,.9,1.1),-17)
 	room.hud.tell(["电视已关闭","07  港湾气象台","12  七号影廊"][which])
 	room.save_game()
+func can_sit_sofa() -> bool:
+	# Approach from the open seat side. Looking at its rear from the hall
+	# used to pull the camera through the upholstered back.
+	var where:Vector3=room.player.global_position
+	return where.x>=5.15 and where.x<=6.26 and absf(where.z-1.20)<1.28
+
 func sit(which:="sofa") -> void:
 	if seated:return
+	if which=="sofa" and not can_sit_sofa():
+		room.hud.tell("走到沙发正面、靠近坐垫再坐下。")
+		return
 	room.props.release()
 	rest_cam=room.camera.transform
 	rest_yaw=room.yaw

@@ -176,6 +176,7 @@ func choose_renderer(selection:int,bounces:int) -> void:
 		env.set("rtgi_samples_per_pixel",1)
 		env.set("rtgi_max_bounces",divisions)
 		env.set("rtgi_resolution_scale",1.)
+		env.set("rtgi_denoiser",8)
 		env.set("rtgi_enabled",mode>0)
 	env.ssr_enabled=false
 

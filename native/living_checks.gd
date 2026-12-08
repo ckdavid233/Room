@@ -1,6 +1,10 @@
 extends RefCounted
 
 func run(tester,room) -> void:
+	if OS.get_environment("AFTERLIGHT_HAND_RT")=="1":
+		room.s.quality=3
+		room.configure_quality()
+		print("QA CLOTH RT quality=",room.quality_in_use," active=",room.env.get("rtgi_enabled"))
 	room.start_play()
 	var linen=room.linen
 	tester.check(linen.ready_rig and linen.bones.size()==72,"cloth cage binds all 72 imported joints")
@@ -35,6 +39,8 @@ func run(tester,room) -> void:
 	var flipped:int=linen.inverted_cells()
 	print("QA CLOTH CREASE inversions=",flipped," stretch=",linen.max_stretch)
 	tester.check(flipped==0,"a real drag retains the surface winding of the whole duvet")
+	print("QA CLOTH ARM wrist=",room.hands.cloth_wrist_clearance," elbow=",room.hands.cloth_elbow_clearance)
+	tester.check(room.hands.cloth_wrist_clearance>.065 and room.hands.cloth_elbow_clearance>.18,"the wrist and sleeve approach the raised quilt from above")
 	await tester.shot("14-pulling-the-duvet")
 	# Pull across the near hem as well as upwards. This is the pose which can
 	# push the cloth into itself while the grab point remains in reach.
@@ -44,6 +50,7 @@ func run(tester,room) -> void:
 	await room.get_tree().create_timer(.35).timeout
 	print("QA CLOTH SIDEWAYS inversions=",linen.inverted_cells()," stretch=",linen.max_stretch)
 	tester.check(linen.inverted_cells()==0,"oblique dragging does not invert the overlapped cloth layers")
+	tester.check(room.hands.contact_error<.04 and room.hands.cloth_elbow_clearance>.18,"a diagonal pull stays attached without swinging the sleeve under the seam")
 	await tester.shot("14b-pulling-across-the-duvet")
 	grip=grip.duplicate()
 	grip.pressed=false

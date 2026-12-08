@@ -7,6 +7,8 @@ const HOLD:=Vector3(0,-.034,-.077)
 const POINT:=Vector3(-.033304,-.015680,-.165027)
 const FOREARM:=.287
 const UPPER_ARM:=.285
+const UPPER_CUT:=.37
+const GLASS_PAD:=.014
 var room
 var model:Node3D
 var hand:MeshInstance3D
@@ -29,6 +31,15 @@ var impulse_node:Node3D
 var impulse_local:=Vector3.ZERO
 var fade:=0.
 var resting:=false
+var release_local:=Vector3.ZERO
+var upper_span:=0.
+var mirror_clearance:=0.
+var cloth_wrist_clearance:=0.
+var cloth_elbow_clearance:=0.
+var active_contact:=false
+var materials:Array=[]
+var last_fill:=Vector4.ZERO
+var stable_hand:=false
 
 func setup(game) -> void:
 	room=game
@@ -41,11 +52,35 @@ func setup(game) -> void:
 		part.extra_cull_margin=1.35
 		if part.find_blend_shape_by_name("Pinch")>=0:hand=part
 		if part.name=="UpperSleeve":upper=part
+		# Full path re-samples moving hand pixels and the history cannot keep
+		# up. Use the engine's opaque diffuse viewmodel fill in those tiers.
+		for i in part.mesh.get_surface_count():
+			var source:=part.mesh.surface_get_material(i) as StandardMaterial3D
+			if not source:continue
+			var fill:=source.duplicate() as StandardMaterial3D
+			fill.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+			fill.normal_enabled=false
+			materials.append([part,i,fill,source.albedo_color])
 	if hand:
 		pinch_index=hand.find_blend_shape_by_name("Pinch")
 		hold_index=hand.find_blend_shape_by_name("Hold")
 		point_index=hand.find_blend_shape_by_name("Point")
 	hide()
+
+func refresh_materials() -> void:
+	var use_fill:bool=room.quality_in_use>=2
+	if use_fill!=stable_hand:
+		stable_hand=use_fill
+		for entry in materials:entry[0].set_surface_override_material(entry[1],entry[2] if use_fill else null)
+	if not use_fill:return
+	var ambient:Color=room.env.ambient_light_color
+	var luma:=clampf(room.env.ambient_light_energy,.12,.76)
+	var fill:=Vector4(ambient.r,ambient.g,ambient.b,luma)
+	if fill.distance_squared_to(last_fill)<.00008:return
+	var tone:=Color.WHITE.lerp(ambient,.25) * lerpf(.53,.86,smoothstep(.12,.76,luma))
+	tone.a=1.
+	for entry in materials:entry[2].albedo_color=entry[3]*tone
+	last_fill=fill
 
 func elbow_for(shoulder:Vector3,wrist:Vector3,side:float) -> Vector3:
 	var span:=wrist-shoulder
@@ -86,6 +121,9 @@ func _process(delta:float) -> void:
 	var at_lamp:bool=room.task_light.grab
 	var at_letter:bool=room.mode=="post_insert" and room.post.insertion<.76
 	var on_mirror:bool=room.mode=="mirror" and room.mirror.finger is Vector3
+	var on_linen:bool=room.mode=="play" and room.linen.grabbed>=0
+	var cloth_normal:=Vector3.UP
+	var cloth_contact:=Vector3.ZERO
 	var coffee=room.home.household.coffee
 	var at_coffee:bool=room.mode=="play" and (coffee.pouring or coffee.pose>.11)
 	var at_grinder:bool=room.mode=="play" and is_instance_valid(room.hand_grinder) and room.hand_grinder.held
@@ -94,6 +132,7 @@ func _process(delta:float) -> void:
 		engaged=false
 		impulse_duration=0
 		fade=0
+		active_contact=false
 		return
 	var aiming:=false
 	var target:=Vector3.ZERO
@@ -108,14 +147,17 @@ func _process(delta:float) -> void:
 	left=side<0.
 	model.scale=Vector3(side,1,1)
 	var arm_axis:=Vector3(ARM.x*side,ARM.y,ARM.z).normalized()
-	var exit_point:Vector3=room.camera.to_global(Vector3(.27*side,-.37,.004))
+	var exit_point:Vector3=room.camera.to_global(Vector3(.32*side,-.48,-.09))
 	var shoulder:Vector3=room.camera.to_global(Vector3(.178*side,-.237,.075))
 	# Consume tap time even if a held object or another live grip takes
 	# priority. A released object must never replay an old reach animation.
 	var impulse_live:=impulse_time<impulse_duration
 	if impulse_live:impulse_time+=delta
 	if on_mirror:
-		target=room.mirror.finger
+		var glass:Vector3=room.mirror.finger
+		var outward:Vector3=room.mirror.optical_basis().z.normalized()
+		if outward.dot(room.camera.global_position-glass)<0.:outward=-outward
+		target=glass+outward*GLASS_PAD
 		point=1.
 		aiming=true
 	elif at_grinder:
@@ -147,8 +189,16 @@ func _process(delta:float) -> void:
 		target=room.drapes.grips[room.drapes.grabbed].global_position
 		aiming=target.distance_to(room.camera.global_position)<1.13
 		pin=1.
-	elif room.linen.grabbed>=0:
-		target=room.linen.rig.to_global(room.linen.points[room.linen.grabbed])
+	elif on_linen:
+		var linen=room.linen
+		cloth_contact=linen.rig.to_global(linen.points[linen.grabbed])
+		var local_normal:Vector3=linen.surface_normal(linen.points,linen.grabbed)
+		var fold_normal:Vector3=(linen.rig.global_basis*local_normal).normalized()
+		if fold_normal.dot(Vector3.UP)<0.:fold_normal=-fold_normal
+		# A sharply creased coarse cell is not a reliable full-face normal.
+		# Let it tilt the wrist a little without letting the elbow go under.
+		cloth_normal=Vector3.UP.lerp(fold_normal,.30).normalized()
+		target=cloth_contact+cloth_normal*.024
 		aiming=target.distance_to(room.camera.global_position)<1.14
 		pin=1.
 	elif room.props.held or holds_tea:
@@ -184,11 +234,13 @@ func _process(delta:float) -> void:
 	var desired:=1. if aiming else 0.
 	fade=move_toward(fade,desired,delta*(14.5 if aiming else 10.))
 	if fade<.001:
+		active_contact=false
 		hide()
 		engaged=false
 		grip_kind=""
 		return
-	if not aiming:target=last_wrist
+	active_contact=aiming
+	refresh_materials()
 	show()
 	if aiming:
 		var local_anchor:=POINT if point>.15 else (PINCH if pin>.26 and grip<.75 else HOLD)
@@ -198,9 +250,22 @@ func _process(delta:float) -> void:
 		var up:Vector3=Vector3.UP if has_mug_handle or at_grinder else room.camera.global_basis.y
 		# Roll the wrist with the carton panel, rather than with camera pitch.
 		if has_carton_grip:up=carton_up
+		if on_linen:
+			var across:=to-to.dot(cloth_normal)*cloth_normal
+			if across.length_squared()<.002:across=-room.camera.global_basis.z
+			# Keep a downward pinch, but let the elbow return sideways across
+			# the view rather than grow from a sleeve immediately at the lens.
+			var outer:Vector3=room.camera.global_basis.x*side
+			var from_outer:=across.normalized().lerp(-outer,.55)
+			from_outer=(from_outer-cloth_normal*from_outer.dot(cloth_normal)).normalized()
+			to=from_outer*.91-cloth_normal*.415
+			up=cloth_normal
+			shoulder=room.camera.to_global(Vector3(.39*side,-.44,-.25))
 		var world_basis:=contact_basis(to,up,arm_axis)
 		var wrist:Vector3=target-world_basis*local_anchor
-		for refinement in 2:
+		# For diffuse fabric contacts take the upper approach. A free elbow
+		# solve pursues a crease sideways and can swing the sleeve underneath.
+		for refinement in (0 if on_linen else 2):
 			var elbow:=elbow_for(shoulder,wrist,side)
 			if wrist.distance_squared_to(elbow)<.0001:break
 			world_basis=contact_basis(wrist-elbow,up,arm_axis)
@@ -227,14 +292,37 @@ func _process(delta:float) -> void:
 		hand.set_blend_shape_value(pinch_index,lerpf(hand.get_blend_shape_value(pinch_index),0.,loosen))
 		hand.set_blend_shape_value(hold_index,lerpf(hand.get_blend_shape_value(hold_index),0.,loosen))
 		if point_index>=0:hand.set_blend_shape_value(point_index,lerpf(hand.get_blend_shape_value(point_index),0.,loosen))
-	global_position=last_wrist.lerp(exit_point,1.-smoothstep(0,1,fade))
+	if aiming:release_local=room.camera.to_local(last_wrist)
+	# The hand should retract with the player instead of dragging a
+	# previous world-space wrist through furniture while the camera turns.
+	var wrist_goal:Vector3=last_wrist if aiming else room.camera.to_global(release_local)
+	var travel:=1.-smoothstep(0.,1.,fade)
+	global_position=wrist_goal.lerp(exit_point,travel)-room.camera.global_basis.y*(.10*sin(PI*travel))
 	if aiming:
 		var anchor:=POINT if point>.15 else (PINCH if pin>.26 and grip<.75 else HOLD)
 		anchor.x*=side
 		contact_error=(to_global(anchor)).distance_to(target)
 	var joint:=global_position+global_basis*arm_axis*FOREARM
 	var arm_span:=joint-shoulder
-	if arm_span.length_squared()>.0001:
-		upper.global_transform=Transform3D(contact_basis(arm_span,room.camera.global_basis.y,arm_axis),joint)
+	upper_span=arm_span.length()
+	if upper_span>.01:
+		# The garment is authored along ARM. Fit only that longitudinal axis,
+		# retaining wrist/cuff radii instead of stretching the whole arm.
+		var local_axis:=Basis(Quaternion(arm_axis,Vector3.BACK))
+		var cut:=clampf((upper_span+.016)/UPPER_CUT,.44,1.24)
+		var girth:=.91
+		if on_linen:
+			var elbow_depth:float=-room.camera.to_local(joint).z
+			girth=lerpf(.61,.84,smoothstep(.18,.48,elbow_depth))
+		var sleeve:=local_axis.inverse()*Basis.from_scale(Vector3(girth,girth,cut))*local_axis
+		upper.global_transform=Transform3D(contact_basis(arm_span,room.camera.global_basis.y,arm_axis)*sleeve,joint)
+	cloth_wrist_clearance=cloth_normal.dot(global_position-cloth_contact) if on_linen else 0.
+	cloth_elbow_clearance=cloth_normal.dot(joint-cloth_contact) if on_linen else 0.
+	mirror_clearance=0.
+	if on_mirror:
+		var glass:Vector3=room.mirror.finger
+		var n:Vector3=room.mirror.optical_basis().z.normalized()
+		if n.dot(room.camera.global_position-glass)<0.:n=-n
+		mirror_clearance=n.dot(to_global(Vector3(POINT.x*side,POINT.y,POINT.z))-glass)
 	world_wrist=global_transform
 	engaged=true

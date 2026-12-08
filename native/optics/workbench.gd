@@ -19,8 +19,11 @@ var reference:Texture2D
 var film=preload("res://film.gd").new()
 var dir:=""
 var item:=0
-var tick:=0.
 var settle_frames:=0
+var preview_wait:=0.
+var preview_token:=0
+var preview_busy:=false
+var preview:ImageTexture
 var generation:=0
 var working:=false
 var active:=false
@@ -85,6 +88,10 @@ func release_view() -> void:
 		view.queue_free()
 		view=null
 		studio=null
+	preview=null
+	preview_wait=0.
+	settle_frames=0
+	preview_token+=1
 
 func leave() -> void:
 	if not active:return
@@ -116,8 +123,12 @@ func apply_all() -> void:
 	draw_frames()
 
 func draw_frames() -> void:
-	settle_frames=22 if studio.mode>0 else 3
-	view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	# During RT edits the previous good image remains visible. Incomplete
+	# renderer histories and heavy proof exposures never reach the dashboard.
+	preview_token+=1
+	preview_wait=.075 if studio.mode>0 else 0.
+	settle_frames=16 if studio.mode>0 else 1
+	view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	terminal._refresh()
 
 func change_material() -> void:
@@ -125,19 +136,35 @@ func change_material() -> void:
 	draw_frames()
 
 func process(delta:float) -> void:
-	if not active:return
-	if working:return
-	if settle_frames>0:
-		tick+=delta
-		if tick>.027:
-			tick=0.
-			settle_frames-=1
-			view.render_target_update_mode=SubViewport.UPDATE_ONCE
-			terminal._refresh()
+	if not active or working or preview_busy or settle_frames<=0:return
+	preview_wait-=delta
+	if preview_wait>0.:return
+	refresh_preview()
+
+func refresh_preview() -> void:
+	preview_busy=true
+	var token:=preview_token
+	var gate:=view
+	var frames:=settle_frames
+	settle_frames=0
+	gate.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	for i in frames:
+		await RenderingServer.frame_post_draw
+		if not active or token!=preview_token or working or gate!=view:
+			preview_busy=false
+			return
+	gate.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	var image:=gate.get_texture().get_image()
+	if image and not image.is_empty():
+		if preview and Vector2i(preview.get_size())==image.get_size():preview.update(image)
+		else:preview=ImageTexture.create_from_image(image)
+	preview_busy=false
+	terminal._refresh()
 
 func capture() -> void:
 	if working or not active:return
 	working=true
+	preview_token+=1
 	completed=0
 	receipt=""
 	drag=""
@@ -281,7 +308,9 @@ func draw() -> void:
 	label("%d 个三角面   ·   %d 个材质槽"%[studio.triangles,studio.surface_count],300,85,15,MUTED,terminal.mono)
 	label("渲染方式",705,74,16,MUTED,terminal.bold)
 	for i in 3:button(Rect2(700+97*i,88,93,32),MODES[i],studio.mode==i)
-	terminal.draw_texture_rect(view.get_texture(),VIEW,false)
+	terminal.draw_rect(VIEW,Color("#24312c"))
+	if preview:terminal.draw_texture_rect(preview,VIEW,false)
+	elif not working:label("正在准备预览…",VIEW.position.x+20.,VIEW.position.y+35.,16,LIGHT)
 	if compare and reference:
 		var width:=VIEW.size.x*split
 		var box:=Rect2(VIEW.position,Vector2(width,VIEW.size.y))
@@ -310,6 +339,9 @@ func draw() -> void:
 	else:note="切换光栅和路径追踪，观察红板旁的地面与接触阴影。"
 	label(note,25,507,17,INK)
 	label(receipt if receipt!="" else "Tab 换样   ·   拖动旋转   ·   1 / 2 / 3 渲染   ·   ↑ ↓ 粗糙度",25,539,14,MUTED)
+	if not working and preview and (settle_frames>0 or preview_busy):
+		terminal.draw_rect(Rect2(VIEW.position+Vector2(12,VIEW.size.y-46),Vector2(125,31)),Color("#20312adb"))
+		label("正在更新",VIEW.position.x+20,VIEW.end.y-24,15,LIGHT)
 	if working:
 		terminal.draw_rect(Rect2(VIEW.position+Vector2(12,VIEW.size.y-46),Vector2(225,31)),Color("#20312ae6"))
 		label("正在曝光   %02d / %02d"%[completed,24 if studio.mode>0 and not profile.wire else 1],VIEW.position.x+23,VIEW.end.y-24,15,LIGHT,terminal.mono)

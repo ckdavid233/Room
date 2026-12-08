@@ -1,32 +1,32 @@
 extends Node
-## The computer's unsettling copy is a separate raster world, not a save.
+## The computer's second copy of the apartment: sound-led, never a chase.
 const FloorPlan=preload("res://home/floorplan.gd")
 const SPAWN:=Vector3(.99,.04,-.46)
 const DESK:=Vector3(1.762,1.196,-2.47)
 const PANEL:=Vector3(3.55,1.20,-1.65)
-const LATCH:=Vector3(3.55,1.18,-.855)
-const RELAY:=Vector3(6.98,1.20,-5.07)
-const MANUAL_SECONDS:=1.85
-const MANUAL:=5
-const REMOTE:=6
-const ESCAPE_CHOICE:=7
-const RETREAT:=Vector3(2.46,.04,-1.18)
-const SHADOW_START:=Vector3(8.33,.04,2.46)
-const WAYPOINTS:=[Vector3(8.30,.04,1.77),Vector3(8.29,.04,.13),
-	Vector3(7.40,.04,-2.36),Vector3(7.28,.04,-4.02),Vector3(6.46,.04,-4.18),
-	Vector3(4.19,.04,-4.09),Vector3(4.08,.04,-2.34),Vector3(4.41,.04,-1.19),
-	Vector3(3.49,.04,-1.17)]
-const ENTRY_POINTS:=[SHADOW_START,Vector3(8.30,.04,1.77),Vector3(8.29,.04,.13)]
-const ECHO_WARN:=.56
-const CLUES:=[
-	{"where":"卧室 · 枕边","at":Vector3(-1.08,1.12,-1.69),"note":"床头钟的秒针回了一格。它没有响。"},
-	{"where":"厨房 · 岛台","at":Vector3(5.24,1.12,-3.14),"note":"玻璃杯已干。值班簿却写着：水一直在流。"},
-	{"where":"客厅 · 茶几","at":Vector3(6.75,.55,1.2),"note":"电视没有信号。录像却比现在晚了一分钟。"}
-]
+const BREAKER_OFF:=PANEL+Vector3(.057,-.020,0.)
+const BREAKER_ON:=PANEL+Vector3(.057,.026,0.)
+const IMPRINT_AT:=Vector3(3.581,0.,-1.975)
+const CLOCK:=0
+const BOWL:=1
+const POWER:=2
+const LISTEN:=3
+const RECORD:=4
+const RETURN:=5
+const HEAR_BASE:=10
+const KEY_BASE:=20
 const ROOMS_OPEN:=["door","bathdoor"]
+const TONE_AT:=[Vector3(-1.08,1.12,-1.69),Vector3(5.24,1.12,-3.14),Vector3(6.75,.55,1.20)]
+const WHERE:=["卧室 · 床头钟","厨房 · 岛台上的空碗","客厅 · 茶几旁的小喇叭"]
+const TONE_NAME:=["低音","中音","高音"]
+const TONE_PATH:=["low","middle","high"]
+const TINTS:=[Color("#d8aa86"),Color("#c7dec2"),Color("#bbcdee")]
+const CONSOLE_AT:=Vector3(6.765,.489,1.656)
+const BUTTON_AT:=[Vector3(6.880,.557,1.784),Vector3(6.880,.557,1.656),Vector3(6.880,.557,1.528)]
+const AUDIO_BASE:="res://audio/night_echo_"
 var room
 var active:=false
-var found:Dictionary={}
+var stage:=CLOCK
 var original_mode:Node.ProcessMode
 var original_3d:=false
 var surface:CanvasLayer
@@ -35,10 +35,14 @@ var world:Node3D
 var camera:Camera3D
 var player:CharacterBody3D
 var lamp:SpotLight3D
+var environment:Environment
 var briefing:Label
 var report:Label
 var controls:Label
+var note_panel:Label
+var sequence_hud:Label
 var focus_paused:=false
+var notes_open:=false
 var yaw:=0.
 var pitch:=0.
 var targets:Array[Label3D]=[]
@@ -46,45 +50,29 @@ var geometry:Array[RID]=[]
 var paused_audio:Array[Node]=[]
 var history_text:=""
 var status_due:=0.
-var wearing:ColorRect
 var room_lights:Array[OmniLight3D]=[]
 var base_power:Array[float]=[]
 var emergency:OmniLight3D
 var breaker_handle:MeshInstance3D
-var restored:=false
-var threat:Node3D
-var stalk_audio:AudioStreamPlayer3D
-var threat_destination:=Vector3.ZERO
-var plan_due:=0.
-var step_due:=0.
-var pressure:=0.
-var charge:=1.
-var fallbacks:=0
-var stalled_by_light:=false
-var threat_delay:=0.
-var escape_route:=""
-var exit_open_fraction:=1.
-var exit_door_actor:StaticBody3D
-var exit_door_mesh:=RID()
-var exit_open_pose:=Transform3D.IDENTITY
-var exit_closed_pose:=Transform3D.IDENTITY
-var manual_pressed:=false
-var manual_time:=0.
-var latch_handle:MeshInstance3D
-var relay_handle:MeshInstance3D
-var outline_font:=SystemFont.new()
-var echo_status:Label
-var echo:=0.
-var echo_hunt:=0.
-var echo_origin:=Vector3.ZERO
-var echo_armed:=true
-var quiet_stride:=false
-var entry_index:=-1
-var last_entry:=-1
+var breaker_led:StandardMaterial3D
+var tone_dials:Array[MeshInstance3D]=[]
+var dial_materials:Array[StandardMaterial3D]=[]
 var wall_imprint:Node3D
 var imprint_ink:StandardMaterial3D
 var imprint_time:=0.
-const IMPRINT_AT:=Vector3(3.581,0.,-1.975)
+var clock_tick:AudioStreamPlayer3D
+var clock_readout:Label3D
+var cue:AudioStreamPlayer3D
+var music:AudioStreamPlayer
+var note_files:Array[AudioStream]=[]
+var tone_notes:Dictionary={}
+var answer:Array[int]=[]
+var entered:Array[int]=[]
+var ending_cooldown:=0.
+var exit_ready:=false
+var last_low:=-1
+var restored:=false
+var outline_font:=SystemFont.new()
 
 func setup(game) -> void:
 	room=game
@@ -95,35 +83,27 @@ func setup(game) -> void:
 
 func open() -> void:
 	if active or not room or not room.ready_for_play or room.mode!="computer":return
-	found.clear()
 	targets.clear()
-	history_text="先核对床头钟。查完后，从卧室电脑退出。"
+	tone_dials.clear()
+	dial_materials.clear()
+	tone_notes.clear()
+	entered.clear()
+	note_files.clear()
+	var first:=randi_range(0,2)
+	if first==last_low:first=(first+1)%3
+	last_low=first
+	answer.assign([first,(first+2)%3,(first+1)%3])
+	stage=CLOCK
+	history_text="02:17。停了很久的床头钟又走了一格。先到床边看看。"
 	restored=false
-	escape_route=""
-	exit_open_fraction=1.
-	exit_door_actor=null
-	exit_door_mesh=RID()
-	manual_pressed=false
-	manual_time=0.
 	room_lights.clear()
 	base_power.clear()
-	pressure=0.
-	charge=1.
-	fallbacks=0
-	echo=0.
-	echo_hunt=0.
-	echo_armed=true
-	quiet_stride=false
 	imprint_time=0.
-	entry_index=randi_range(0,ENTRY_POINTS.size()-1)
-	if entry_index==last_entry:entry_index=(entry_index+1)%ENTRY_POINTS.size()
-	last_entry=entry_index
-	stalled_by_light=false
-	threat_delay=0.
-	plan_due=0.
-	step_due=0.
 	focus_paused=false
+	notes_open=false
 	status_due=0.
+	ending_cooldown=0.
+	exit_ready=false
 	active=true
 	original_mode=room.process_mode
 	original_3d=room.get_viewport().disable_3d
@@ -160,11 +140,6 @@ func build_surface() -> void:
 	image.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	surface.add_child(image)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	wearing=ColorRect.new()
-	wearing.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	wearing.color=Color(.035,.015,.026,0.)
-	surface.add_child(wearing)
-	wearing.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var shade:=TextureRect.new()
 	var veil:=GradientTexture2D.new()
 	veil.gradient=Gradient.new()
@@ -188,13 +163,27 @@ func build_surface() -> void:
 	controls.offset_right=350.
 	controls.offset_top=-54.
 	controls.offset_bottom=-15.
-	echo_status=make_label(Vector2.ZERO,16,Color("#eee2ca"))
-	echo_status.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	echo_status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	echo_status.offset_left=-330.
-	echo_status.offset_right=330.
-	echo_status.offset_top=-86.
-	echo_status.offset_bottom=-55.
+	report.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	report.offset_left=28.
+	report.offset_right=-28.
+	report.offset_top=52.
+	report.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note_panel=make_label(Vector2(28,86),15,Color("#efdcab"))
+	note_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	note_panel.offset_left=28.
+	note_panel.offset_right=-28.
+	note_panel.offset_top=89.
+	note_panel.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note_panel.add_theme_color_override("font_shadow_color",Color("#12121a"))
+	note_panel.add_theme_constant_override("shadow_outline_size",4)
+	note_panel.hide()
+	sequence_hud=make_label(Vector2(0.,0.),15,Color("#efdcab"))
+	sequence_hud.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	sequence_hud.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	sequence_hud.offset_left=-330.
+	sequence_hud.offset_right=330.
+	sequence_hud.offset_top=-85.
+	sequence_hud.offset_bottom=-54.
 	var cross:=make_label(Vector2.ZERO,17,Color("#eae1ca"))
 	cross.text="·"
 	cross.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -228,6 +217,7 @@ func build_scene() -> void:
 	var atmosphere:=WorldEnvironment.new()
 	atmosphere.environment=Environment.new()
 	var env:=atmosphere.environment
+	environment=env
 	env.background_mode=Environment.BG_COLOR
 	env.background_color=Color("#091018")
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
@@ -245,15 +235,16 @@ func build_scene() -> void:
 	add_light(Vector3(4.64,2.51,-4.53),Color("#a9c1d8"),.28,3.45,true)
 	add_light(Vector3(6.94,2.36,2.08),Color("#7897bd"),.37,4.5,true)
 	add_light(Vector3(2.04,1.50,-2.21),Color("#cfaa75"),.35,2.3,false)
-	for i in CLUES.size():
-		make_marker(CLUES[i].at,"0%d"%[i+1],Color("#eed197"))
-	make_marker(PANEL+Vector3(0,.18,0),"应急配电",Color("#f0b975"))
-	make_marker(LATCH+Vector3(0,.17,0),"门闩",Color("#f3a77d"))
-	make_marker(RELAY+Vector3(0,.15,0),"厨房继电器",Color("#bce3cc"))
-	make_marker(DESK,"电脑",Color("#d9c0a1"))
+	make_marker(TONE_AT[0]+Vector3(0.,.12,0.),"床头钟",TINTS[0])
+	make_marker(TONE_AT[1]+Vector3(0.,.17,0.),"空碗",TINTS[1])
+	make_marker(TONE_AT[2]+Vector3(0.,.16,0.),"小喇叭",TINTS[2])
+	make_marker(PANEL+Vector3(.085,.222,0.),"应急开关",Color("#f3cc85"))
+	make_marker(CONSOLE_AT+Vector3(0.,.25,0.),"回声记录仪",Color("#c6d6bb"))
+	make_marker(DESK+Vector3(0.,.12,0.),"电脑",Color("#d9c0a1"))
 	for i in range(1,targets.size()):targets[i].hide()
 	build_breaker()
-	build_watcher()
+	build_recorder()
+	build_stations()
 	build_imprint()
 	player=CharacterBody3D.new()
 	player.floor_snap_length=.12
@@ -288,15 +279,7 @@ func build_scene() -> void:
 	lamp.shadow_enabled=true
 	camera.add_child(lamp)
 	lamp.position=Vector3(.09,-.07,-.02)
-	var tick:=AudioStreamPlayer3D.new()
-	tick.stream=preload("res://clock/tick.ogg")
-	tick.volume_db=-32.
-	tick.max_distance=4.2
-	tick.unit_size=1.1
-	world.add_child(tick)
-	tick.position=CLUES[0].at+Vector3(0,.10,0)
-	tick.finished.connect(tick.play.bind(0.))
-	tick.play()
+	configure_audio()
 
 func add_light(at:Vector3,tint:Color,power:float,radius:float,shadows:bool) -> void:
 	var light:=OmniLight3D.new()
@@ -319,67 +302,159 @@ func block_visual(root_:Node3D,at:Vector3,size_:Vector3,mat:Material) -> MeshIns
 	part.position=at
 	return part
 
+func sample(name_:String) -> AudioStream:
+	var file:=AUDIO_BASE+name_+".ogg"
+	if ResourceLoader.exists(file):return ResourceLoader.load(file) as AudioStream
+	return null
+
+func configure_audio() -> void:
+	for name_:String in TONE_PATH:note_files.append(sample(name_))
+	cue=AudioStreamPlayer3D.new()
+	world.add_child(cue)
+	cue.max_distance=5.
+	cue.unit_size=1.45
+	cue.volume_db=-4.
+	music=AudioStreamPlayer.new()
+	world.add_child(music)
+	music.stream=sample("room_tone")
+	music.volume_db=-4.
+	if music.stream is AudioStreamOggVorbis:
+		music.stream=music.stream.duplicate()
+		music.stream.loop=true
+	if music.stream and room.s.sound:music.play()
+	clock_tick=AudioStreamPlayer3D.new()
+	clock_tick.stream=preload("res://clock/tick.ogg")
+	clock_tick.volume_db=-31.
+	clock_tick.max_distance=4.2
+	clock_tick.unit_size=1.1
+	world.add_child(clock_tick)
+	clock_tick.position=TONE_AT[CLOCK]+Vector3.UP*.10
+	clock_tick.finished.connect(clock_tick.play.bind(0.))
+	if room.s.sound:clock_tick.play()
+
+func use_note(index:int,at:Vector3) -> void:
+	cue.stop()
+	cue.stream=note_files[index]
+	cue.position=at
+	if cue.stream and room.s.sound:cue.play()
+
+func play_ending() -> void:
+	if music.playing:music.stop()
+	music.stream=sample("resolved")
+	music.volume_db=-3.
+	if music.stream and room.s.sound:music.play()
+
+func ink(tint:Color,rough:=.55,radiance:=0.) -> StandardMaterial3D:
+	var material:=StandardMaterial3D.new()
+	material.albedo_color=tint
+	material.roughness=rough
+	if radiance>0.:
+		material.emission_enabled=true
+		material.emission=tint
+		material.emission_energy_multiplier=radiance
+	return material
+
+func nameplate(at:Vector3,value:String,tint:Color,height:float) -> Label3D:
+	var printed:=Label3D.new()
+	printed.text=value
+	printed.font=outline_font
+	printed.font_size=48
+	printed.outline_size=3
+	printed.outline_modulate=Color("#1c1512")
+	printed.modulate=tint
+	printed.pixel_size=height/48.
+	printed.rotation.y=PI*.5
+	world.add_child(printed)
+	printed.position=at
+	return printed
+
 func build_breaker() -> void:
-	var cabinet:=StandardMaterial3D.new()
-	cabinet.albedo_color=Color("#424843")
-	cabinet.metallic=.44
-	cabinet.roughness=.54
-	var grip:=StandardMaterial3D.new()
-	grip.albedo_color=Color("#d5ae72")
-	grip.emission_enabled=true
-	grip.emission=Color("#a86c41")
-	grip.emission_energy_multiplier=.26
-	block_visual(world,PANEL,Vector3(.061,.267,.246),cabinet)
-	block_visual(world,PANEL+Vector3(.033,0.,0.),Vector3(.008,.117,.076),cabinet)
-	breaker_handle=block_visual(world,PANEL+Vector3(.052,-.020,0.),Vector3(.037,.066,.044),grip)
-	breaker_handle.rotation.z=.30
+	var cabinet:=ink(Color("#414951"),.49)
+	var rim:=ink(Color("#877e64"),.43)
+	var color_:=ink(Color("#b88d5e"),.43,.42)
+	block_visual(world,PANEL,Vector3(.069,.316,.277),cabinet)
+	block_visual(world,PANEL+Vector3(.034,0.,0.),Vector3(.013,.282,.243),rim)
+	block_visual(world,PANEL+Vector3(.044,-.004,0.),Vector3(.013,.170,.173),cabinet)
+	var gap:=PANEL+Vector3(.051,.003,0.)
+	block_visual(world,gap,Vector3(.009,.126,.037),ink(Color("#25292d"),.64))
+	breaker_handle=block_visual(world,BREAKER_OFF,Vector3(.028,.073,.089),color_)
+	breaker_handle.rotation.z=.25
+	nameplate(PANEL+Vector3(.044,.104,0.),"应急电源",Color("#f3e4bc"),.032)
+	breaker_led=ink(Color("#bd7844"),.32,.50)
+	block_visual(world,PANEL+Vector3(.049,.035,.076),Vector3(.013,.021,.021),breaker_led)
 	emergency=OmniLight3D.new()
 	emergency.light_color=Color("#ffb579")
 	emergency.light_energy=0.
-	emergency.omni_range=2.6
+	emergency.omni_range=2.85
 	world.add_child(emergency)
-	emergency.position=PANEL+Vector3(.30,.52,.14)
-	block_visual(world,LATCH,Vector3(.058,.180,.125),cabinet)
-	latch_handle=block_visual(world,LATCH+Vector3(.045,.019,0.),Vector3(.05,.075,.036),grip)
-	block_visual(world,RELAY,Vector3(.156,.126,.051),cabinet)
-	relay_handle=block_visual(world,RELAY+Vector3(0,0,.040),Vector3(.031,.075,.034),grip)
+	emergency.position=PANEL+Vector3(.37,.49,.10)
 
-func build_watcher() -> void:
-	threat=Node3D.new()
-	world.add_child(threat)
-	threat.position=SHADOW_START
-	var ink:=StandardMaterial3D.new()
-	ink.albedo_color=Color("#141b25")
-	ink.roughness=.94
-	ink.emission_enabled=true
-	ink.emission=Color("#141a24")
-	ink.emission_energy_multiplier=.19
-	for piece in [
-		[Vector3(0.,1.57,0.),.13,.31],
-		[Vector3(0.,1.12,0.),.24,.77],
-		[Vector3(-.23,1.03,0.),.077,.58],
-		[Vector3(.23,1.03,0.),.077,.58],
-		[Vector3(-.10,.39,0.),.097,.78],
-		[Vector3(.10,.39,0.),.097,.78]]:
-		var form:=MeshInstance3D.new()
-		var body:=CapsuleMesh.new()
-		body.radius=piece[1]
-		body.height=piece[2]
-		body.radial_segments=12
-		body.rings=5
-		form.mesh=body
-		form.material_override=ink
-		threat.add_child(form)
-		form.position=piece[0]
-	var mantle:=block_visual(threat,Vector3(0.,1.13,.02),Vector3(.39,.53,.20),ink)
-	mantle.rotation.z=.07
-	stalk_audio=AudioStreamPlayer3D.new()
-	stalk_audio.stream=room.sounds.get("step_3")
-	stalk_audio.max_distance=7.
-	stalk_audio.unit_size=.92
-	threat.add_child(stalk_audio)
-	stalk_audio.position.y=.15
-	threat.hide()
+func build_stations() -> void:
+	var polymer:=ink(Color("#464642"),.79)
+	var dial:=ink(Color("#171e22"),.42)
+	var clock:Vector3=TONE_AT[0]
+	block_visual(world,clock+Vector3(-.025,-.033,0.),Vector3(.117,.129,.237),polymer)
+	block_visual(world,clock+Vector3(.037,-.031,0.),Vector3(.011,.089,.208),dial)
+	clock_readout=nameplate(clock+Vector3(.044,-.026,0.),"02:16",Color("#c09f76"),.055)
+	block_visual(world,clock+Vector3(-.049,-.112,0.),Vector3(.181,.027,.242),polymer)
+	var bowl:Vector3=TONE_AT[1]
+	var enamel:=ink(Color("#a8b1a5"),.56)
+	var inset:=ink(Color("#626f6c"),.59)
+	var shell:=CylinderMesh.new()
+	shell.radial_segments=24
+	shell.top_radius=.109
+	shell.bottom_radius=.066
+	shell.height=.070
+	var object:=MeshInstance3D.new()
+	object.mesh=shell
+	object.material_override=enamel
+	world.add_child(object)
+	object.position=bowl+Vector3(0.,-.125,0.)
+	var bed:=CylinderMesh.new()
+	bed.radial_segments=24
+	bed.top_radius=.094
+	bed.bottom_radius=.094
+	bed.height=.002
+	var inside:=MeshInstance3D.new()
+	inside.mesh=bed
+	inside.material_override=inset
+	world.add_child(inside)
+	inside.position=bowl+Vector3(0.,-.088,0.)
+	var rim:=TorusMesh.new()
+	rim.inner_radius=.095
+	rim.outer_radius=.109
+	rim.rings=24
+	rim.ring_segments=8
+	var lip:=MeshInstance3D.new()
+	lip.mesh=rim
+	lip.material_override=enamel
+	world.add_child(lip)
+	lip.position=bowl+Vector3(0.,-.085,0.)
+	var speaker:Vector3=TONE_AT[2]
+	block_visual(world,speaker+Vector3(-.045,-.072,0.),Vector3(.179,.182,.202),polymer)
+	block_visual(world,speaker+Vector3(.047,-.070,0.),Vector3(.010,.152,.181),dial)
+	for j in 5:
+		block_visual(world,speaker+Vector3(.054,-.120+float(j)*.021,0.),Vector3(.004,.003,.145),polymer)
+	block_visual(world,speaker+Vector3(.054,-.010,.057),Vector3(.007,.013,.014),ink(Color("#bb815a"),.46,.24))
+
+func build_recorder() -> void:
+	var wood:=ink(Color("#523a30"),.69)
+	var metal:=ink(Color("#524b3d"),.44)
+	var face:=ink(Color("#232824"),.73)
+	block_visual(world,CONSOLE_AT,Vector3(.362,.141,.461),wood)
+	block_visual(world,CONSOLE_AT+Vector3(.180,.007,0.),Vector3(.018,.118,.443),metal)
+	block_visual(world,CONSOLE_AT+Vector3(.003,.073,0.),Vector3(.320,.012,.419),face)
+	var title:=nameplate(CONSOLE_AT+Vector3(.190,.006,0.),"回声记录仪",Color("#f1ddba"),.032)
+	title.pixel_size=.0010
+	for i in 3:
+		var at:Vector3=BUTTON_AT[i]
+		var cap:=ink(TINTS[i],.53,.12)
+		dial_materials.append(cap)
+		var tile:=block_visual(world,at+Vector3(0.,.004,0.),Vector3(.074,.041,.091),cap)
+		tone_dials.append(tile)
+		var sign:=nameplate(at+Vector3(.025,.031,0.),TONE_NAME[i],TINTS[i],.025)
+		sign.rotation.x=-.9
+
 
 func build_imprint() -> void:
 	wall_imprint=Node3D.new()
@@ -417,7 +492,8 @@ func reveal_imprint() -> void:
 	world.add_child(tick)
 	tick.position=IMPRINT_AT+Vector3.UP*1.4
 	tick.finished.connect(tick.queue_free)
-	tick.play()
+	if room.s.sound:tick.play()
+	else:tick.queue_free()
 
 func advance_imprint(dt:float) -> void:
 	if imprint_time<=0.:return
@@ -431,12 +507,13 @@ func make_marker(at:Vector3,value:String,tint:Color) -> void:
 	var marker:=Label3D.new()
 	marker.text="〔 "+value+" 〕"
 	marker.font=outline_font
-	marker.font_size=33
-	marker.outline_size=9
+	marker.font_size=46
+	marker.outline_size=5
 	marker.modulate=tint
 	marker.outline_modulate=Color("#211a13")
-	marker.pixel_size=.0045
+	marker.pixel_size=.00165
 	marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	marker.visibility_range_begin=1.05
 	marker.visibility_range_end=6.6
 	world.add_child(marker)
 	marker.position=at
@@ -446,18 +523,11 @@ func clone_shell() -> void:
 	var old_world:World3D=room.get_world_3d()
 	var opened:Dictionary={}
 	var doors:Dictionary={}
-	var exit_body_id:=0
-	var exit_leaf_id:=0
 	for key in ROOMS_OPEN:
 		var item:Dictionary=room.home.leaves[key]
 		var leaf:Node3D=item.model
 		opened[leaf.get_instance_id()]=leaf.get_parent_node_3d().global_transform*room.home.leaf_pose(key,1.)
 		doors[item.body.get_instance_id()]=opened[leaf.get_instance_id()]
-		if key=="door":
-			exit_leaf_id=leaf.get_instance_id()
-			exit_body_id=item.body.get_instance_id()
-			exit_open_pose=opened[exit_leaf_id]
-			exit_closed_pose=leaf.get_parent_node_3d().global_transform*room.home.leaf_pose(key,0.)
 	for mesh in room.find_children("*","VisualInstance3D",true,false):
 		if not (mesh is MeshInstance3D or mesh is MultiMeshInstance3D):continue
 		if mesh.get_world_3d()!=old_world or not mesh.is_visible_in_tree() or not mesh.get_base().is_valid():continue
@@ -475,7 +545,6 @@ func clone_shell() -> void:
 				var mat:Material=mesh.get_surface_override_material(i)
 				if mat:RenderingServer.instance_set_surface_override_material(rid,i,mat.get_rid())
 		geometry.append(rid)
-		if mesh.get_instance_id()==exit_leaf_id:exit_door_mesh=rid
 	for body in room.find_children("*","StaticBody3D",true,false):
 		if body.get_world_3d()!=old_world or not (body.collision_layer&1):continue
 		var copy:=StaticBody3D.new()
@@ -492,7 +561,6 @@ func clone_shell() -> void:
 			continue
 		world.add_child(copy)
 		copy.global_transform=doors.get(body.get_instance_id(),body.global_transform)
-		if body.get_instance_id()==exit_body_id:exit_door_actor=copy
 
 func pause_source_audio() -> void:
 	paused_audio.clear()
@@ -502,159 +570,8 @@ func pause_source_audio() -> void:
 			sound.stream_paused=true
 			paused_audio.append(sound)
 
-func _process(delta:float) -> void:
-	status_due-=delta
-	if status_due<=0.:
-		status_due=.12
-		resize_view()
-		update_overlay()
-	if active and not focus_paused and is_instance_valid(emergency):
-		advance_imprint(delta)
-		var escaping:=escape_waiting()
-		var power:=1. if not found.has(1) else (.28 if escaping else (.63 if restored else .12))
-		for i in room_lights.size():
-			room_lights[i].light_energy=move_toward(room_lights[i].light_energy,base_power[i]*power,delta*.22)
-		emergency.light_energy=move_toward(emergency.light_energy,.83 if escaping else (.77 if restored else .0),delta*.65)
-		emergency.light_color=emergency.light_color.lerp(Color("#e37a5b") if escaping else Color("#ffb579"),minf(1.,delta*2.2))
-		lamp.light_energy=.72*lerpf(.33,1.,smoothstep(0.,.38,charge))
-		var tint:=wearing.color
-		tint.a=move_toward(tint.a,maxf(pressure*.40,smoothstep(ECHO_WARN,1.,echo)*.23),delta*.55)
-		wearing.color=tint
-
-func advance_movement(local:Vector3,dt:float) -> void:
-	var prior:=player.position
-	var movement:=local.limit_length().rotated(Vector3.UP,yaw)
-	var pace:=.84 if quiet_stride else 1.68
-	player.velocity.x=move_toward(player.velocity.x,movement.x*pace,dt*11.)
-	player.velocity.z=move_toward(player.velocity.z,movement.z*pace,dt*11.)
-	player.velocity.y=-.15 if player.is_on_floor() else maxf(-9.,player.velocity.y-dt*9.8)
-	player.move_and_slide()
-	if not FloorPlan.contains(player.position,.075):
-		player.position=prior
-		player.velocity=Vector3.ZERO
-	if player.position.y<-.5:
-		player.position=SPAWN
-		player.velocity=Vector3.ZERO
-
-func _physics_process(dt:float) -> void:
-	if not active or focus_paused:return
-	var local:=Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0.,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
-	quiet_stride=Input.is_physical_key_pressed(KEY_SHIFT)
-	advance_movement(local,dt)
-	if found.has(1):advance_echo(dt,local.length_squared()>.001,quiet_stride)
-	advance_escape(dt)
-	advance_watcher(dt)
-
-func can_see(from_:Vector3,to_:Vector3) -> bool:
-	var query:=PhysicsRayQueryParameters3D.create(from_,to_,1,[player.get_rid()])
-	return world.get_world_3d().direct_space_state.intersect_ray(query).is_empty()
-
-func route_to(target:Vector3) -> Vector3:
-	var here:=threat.position+Vector3.UP*.78
-	if can_see(here,target+Vector3.UP*.78):return target
-	# Choose an open path around cloned furniture instead of walking through it.
-	var points:Array[Vector3]=[threat.position,target]
-	for node:Vector3 in WAYPOINTS:points.append(node)
-	var costs:Dictionary={0:0.}
-	var first:Dictionary={}
-	var done:Dictionary={}
-	for i in points.size():
-		var best:=-1
-		var dist:=INF
-		for key:int in costs:
-			if not done.has(key) and float(costs[key])<dist:
-				best=key
-				dist=float(costs[key])
-		if best<0:break
-		if best==1:return points[int(first[best])]
-		done[best]=true
-		for next in range(1,points.size()):
-			if next==best or done.has(next):continue
-			var weight:=points[best].distance_to(points[next])
-			if weight<.10 or dist+weight>=float(costs.get(next,INF)):continue
-			if not can_see(points[best]+Vector3.UP*.78,points[next]+Vector3.UP*.78):continue
-			costs[next]=dist+weight
-			first[next]=next if best==0 else first[best]
-	return threat.position
-
-func occupied_wing() -> bool:return player.position.x>3.34
-
-func advance_echo(dt:float,moving:bool,quiet:bool) -> void:
-	echo_hunt=maxf(0.,echo_hunt-dt)
-	if not occupied_wing():
-		echo=move_toward(echo,0.,dt*.90)
-		echo_hunt=0.
-	elif moving and not quiet:
-		var gain:=.34 if escape_waiting() else (.26 if restored else .22)
-		echo=minf(1.,echo+gain*dt)
-	else:
-		echo=maxf(0.,echo-dt*(.43 if quiet and moving else .69))
-	if echo<.31:echo_armed=true
-	if echo>=1. and echo_armed:
-		echo_armed=false
-		echo_hunt=5.5 if escape_waiting() else 4.5
-		echo_origin=player.position
-		plan_due=0.
-		# The returned knock comes from the apparition, not the player.
-		play_click(threat.position+Vector3.UP*.55,-12.,"drawer")
-
-func advance_watcher(dt:float) -> void:
-	if not found.has(1) or not threat.visible:return
-	threat_delay=maxf(0.,threat_delay-dt)
-	var look:=threat.position+Vector3.UP*1.37-camera.global_position
-	var distance:=look.length()
-	stalled_by_light=lamp.visible and charge>.04 and distance<4.6 and (-camera.global_basis.z).dot(look.normalized())>.925 and can_see(camera.global_position,threat.position+Vector3.UP*1.37)
-	if stalled_by_light:
-		charge=maxf(0.,charge-dt*.19)
-	elif not lamp.visible:
-		charge=minf(1.,charge+dt*.29)
-	if charge<=.038:lamp.hide()
-	# A telegraphed pause must protect the player from contact as well
-	# as stopping the silhouette. Otherwise it can catch while frozen.
-	if threat_delay>0.:
-		pressure=maxf(0.,pressure-dt*.52)
-		return
-	var close_enough:=occupied_wing() and distance<1.16 and can_see(camera.global_position,threat.position+Vector3.UP*1.26)
-	var pinned:=occupied_wing() and distance<2.55 and not stalled_by_light
-	pressure=clampf(pressure+dt*(1.50 if close_enough and not stalled_by_light else (.21 if pinned else -.66)),0.,1.)
-	if pressure>=1. and close_enough:
-		checkpoint()
-		return
-	if stalled_by_light:return
-	var target:=Vector3(3.70,.04,-1.17)
-	if occupied_wing():
-		var eyes:=threat.position+Vector3.UP*1.35
-		if echo_hunt>0. and not can_see(eyes,camera.global_position) and threat.position.distance_to(echo_origin)>1.35:
-			target=echo_origin
-		else:
-			target=player.position
-	plan_due-=dt
-	if plan_due<=0.:
-		threat_destination=route_to(target)
-		plan_due=.27
-	var travel:=threat_destination-threat.position
-	travel.y=0.
-	if travel.length()<.12:return
-	var pace:=1.45 if escape_waiting() else (1.24 if not restored else 1.10)
-	if echo_hunt>0.:pace+=.57 if escape_waiting() else .41
-	if not occupied_wing():pace=.82
-	var next:=threat.position+travel.limit_length(dt*pace)
-	var side:=travel.normalized().cross(Vector3.UP)*.17
-	for offset:Vector3 in [Vector3.ZERO,side,-side]:
-		if not can_see(threat.position+offset+Vector3.UP*.83,next+offset+Vector3.UP*.83):
-			plan_due=0.
-			return
-	if next.x<3.38:return
-	threat.position=next
-	threat.rotation.y=atan2(travel.x,travel.z)
-	step_due-=dt
-	if step_due<=0. and stalk_audio.stream and distance<7.:
-		step_due=.38 if echo_hunt>0. else (.53 if escape_waiting() else .70)
-		stalk_audio.volume_db=lerpf(-26.,-18.,clampf(1.-distance/7.,0.,1.))
-		stalk_audio.pitch_scale=.79 if restored else .88
-		stalk_audio.play()
-
 func play_click(at:Vector3,volume:float,kind:="switch") -> void:
+	if not room.s.sound:return
 	var source:=AudioStreamPlayer3D.new()
 	source.stream=room.sounds.get(kind)
 	if not source.stream:
@@ -667,183 +584,196 @@ func play_click(at:Vector3,volume:float,kind:="switch") -> void:
 	source.finished.connect(source.queue_free)
 	source.play()
 
-func stage_break() -> void:
-	restored=false
-	threat.position=ENTRY_POINTS[maxi(0,entry_index)]
-	threat_destination=threat.position
-	threat.show()
-	threat_delay=1.4
-	plan_due=0.
-	breaker_handle.position.y=PANEL.y-.020
-	breaker_handle.rotation.z=.30
-	play_click(PANEL,-18.)
+func _process(delta:float) -> void:
+	status_due-=delta
+	if status_due<=0.:
+		status_due=.10
+		resize_view()
+		update_overlay()
+	if not active or focus_paused:return
+	advance_imprint(delta)
+	var black:=stage==POWER
+	var resolved:=stage==RETURN
+	var target_ambient:=.095 if black else (.29 if resolved else (.16 if restored else .20))
+	environment.ambient_light_energy=move_toward(environment.ambient_light_energy,target_ambient,delta*.085)
+	var power:=.07 if black else (.94 if resolved else (.50 if restored else 1.))
+	for i in room_lights.size():
+		room_lights[i].light_energy=move_toward(room_lights[i].light_energy,base_power[i]*power,delta*.23)
+	emergency.light_energy=move_toward(emergency.light_energy,.75 if restored else .0,delta*.63)
+	if resolved and not exit_ready:
+		ending_cooldown=maxf(0.,ending_cooldown-delta)
+		if ending_cooldown<=0.:exit_ready=true
 
-func escape_waiting() -> bool:
-	return found.has(2) and escape_route.is_empty()
+func advance_movement(local:Vector3,dt:float) -> void:
+	var prior:=player.position
+	var movement:=local.limit_length().rotated(Vector3.UP,yaw)
+	player.velocity.x=move_toward(player.velocity.x,movement.x*1.60,dt*10.)
+	player.velocity.z=move_toward(player.velocity.z,movement.z*1.60,dt*10.)
+	player.velocity.y=-.15 if player.is_on_floor() else maxf(-9.,player.velocity.y-dt*9.8)
+	player.move_and_slide()
+	if not FloorPlan.contains(player.position,.075):
+		player.position=prior
+		player.velocity=Vector3.ZERO
+	if player.position.y<-.5:
+		player.position=SPAWN
+		player.velocity=Vector3.ZERO
 
-func advance_escape(dt:float) -> void:
-	var amount:=move_toward(exit_open_fraction,0. if escape_waiting() else 1.,dt*1.53)
-	if not is_equal_approx(amount,exit_open_fraction):
-		exit_open_fraction=amount
-		var pose:=exit_closed_pose.interpolate_with(exit_open_pose,smoothstep(0.,1.,amount))
-		if exit_door_mesh.is_valid():RenderingServer.instance_set_transform(exit_door_mesh,pose)
-		if is_instance_valid(exit_door_actor):exit_door_actor.global_transform=pose
-	if not escape_waiting():return
-	if manual_pressed and can_hold_latch():
-		manual_time+=dt
-		if manual_time>=MANUAL_SECONDS:release_escape("手动门闩")
-	else:
-		manual_pressed=false
-		manual_time=move_toward(manual_time,0.,dt*2.)
-	latch_handle.rotation.x=-.9*minf(1.,manual_time/MANUAL_SECONDS)
+func _physics_process(dt:float) -> void:
+	if not active or focus_paused:return
+	var local:=Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0.,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+	advance_movement(local,dt)
 
-func can_hold_latch() -> bool:
-	return camera.global_position.distance_to(LATCH)<1.18 and target_reachable(LATCH)
-
-func release_escape(path:String) -> void:
-	if not escape_waiting():return
-	escape_route=path
-	manual_pressed=false
-	threat_delay=maxf(threat_delay,1.40)
-	if path=="厨房继电器":
-		relay_handle.rotation.z=-.65
-		play_click(RELAY,-12.)
-		history_text="继电器接通，卧室门松开了。走原路回电脑。"
-	else:
-		play_click(LATCH,-14.,"drawer")
-		history_text="门闩撤开。等门让出通道，进去结案。"
-	play_click(LATCH,-19.,"wood")
-	update_overlay()
-
-func second_watch() -> void:
-	history_text="门闩落下。走动的回声更强了。原地停一停，或压低脚步。"
-	threat_delay=maxf(threat_delay,1.35)
-	plan_due=0.
-	play_click(LATCH,-11.,"drawer")
-	play_click(RELAY,-23.)
-
-func checkpoint() -> void:
-	fallbacks+=1
-	found.erase(2)
-	escape_route=""
-	manual_pressed=false
-	manual_time=0.
-	latch_handle.rotation.x=0.
-	relay_handle.rotation.z=0.
-	player.position=RETREAT
-	player.reset_physics_interpolation()
-	player.velocity=Vector3.ZERO
-	camera.look_at(Vector3(3.57,1.20,-1.17))
-	yaw=camera.rotation.y
-	pitch=camera.rotation.x
-	pressure=.15
-	echo=0.
-	echo_hunt=0.
-	echo_armed=true
-	quiet_stride=false
-	charge=1.
-	lamp.show()
-	stalk_audio.stop()
-	stage_break()
-	history_text="它停在门外。前两条记录还在；等手电回稳，再去合闸。"
-	update_overlay()
-
-func target_reachable(at:Vector3) -> bool:
+func target_reachable(at:Vector3,dot_threshold:=.89,limit:=2.15) -> bool:
 	var eye:=camera.global_position
 	var difference:=at-eye
-	if difference.length()>2.25 or (-camera.global_basis.z).dot(difference.normalized())<.69:return false
+	if difference.length()>limit or (-camera.global_basis.z).dot(difference.normalized())<dot_threshold:return false
 	var query:=PhysicsRayQueryParameters3D.create(eye,at,1,[player.get_rid()])
 	var hit:Dictionary=world.get_world_3d().direct_space_state.intersect_ray(query)
-	return hit.is_empty() or hit.position.distance_to(at)<.13
+	return hit.is_empty() or hit.position.distance_to(at)<.105
+
+func active_button() -> int:
+	var eye:=camera.global_position
+	var forward:Vector3=-camera.global_basis.z
+	var nearest:=-1
+	var miss:=.072
+	for i in 3:
+		var at:Vector3=tone_dials[i].position
+		var delta:=at-eye
+		var dot_:float=delta.dot(forward)
+		var off:float=(delta-forward*dot_).length()
+		if dot_>0. and off<miss and target_reachable(at,.982,2.0):
+			miss=off
+			nearest=i
+	return nearest
 
 func pick_target() -> int:
-	var goal:=goal_index()
-	if goal==ESCAPE_CHOICE:
-		if can_hold_latch():return MANUAL
-		return REMOTE if target_reachable(RELAY) else -1
-	var at:Vector3=DESK if goal==CLUES.size() else (PANEL if goal==CLUES.size()+1 else CLUES[goal].at)
-	return goal if target_reachable(at) else -1
+	match stage:
+		CLOCK:return CLOCK if target_reachable(TONE_AT[0]) else -1
+		BOWL:return BOWL if target_reachable(TONE_AT[1]) else -1
+		POWER:return POWER if target_reachable(breaker_handle.position,.975,1.74) else -1
+		LISTEN,RECORD:
+			if stage==RECORD:
+				var key:=active_button()
+				if key>=0:return KEY_BASE+key
+			var selected:=-1
+			var best:=.91
+			for i in 3:
+				var at:Vector3=TONE_AT[i]
+				var angle:float=(-camera.global_basis.z).dot((at-camera.global_position).normalized())
+				if angle>best and target_reachable(at,.91):
+					best=angle
+					selected=HEAR_BASE+i
+			return selected
+		RETURN:
+			if exit_ready and target_reachable(DESK):return RETURN
+	return -1
 
-func goal_index() -> int:
-	if not found.has(0):return 0
-	if not found.has(1):return 1
-	if not restored:return CLUES.size()+1
-	if not found.has(2):return 2
-	if escape_waiting():return ESCAPE_CHOICE
-	return CLUES.size()
+func note_text(i:int) -> String:
+	match i:
+		0:return "钟背贴着：先听「%s」，再等「%s」。"%[TONE_NAME[answer[0]],TONE_NAME[answer[1]]]
+		1:return "碗底写着：「%s」后面紧跟「%s」。"%[TONE_NAME[answer[1]],TONE_NAME[answer[2]]]
+		_:return "喇叭背面：每个音只按一次。我来得晚，给我留最后一小节。"
 
 func update_overlay() -> void:
 	if not active:return
-	var goal:=goal_index()
 	var objective:=""
-	match goal:
-		ESCAPE_CHOICE:objective="卧室封锁 · 门边手动扳闩 / 厨房继电器"
-		3:objective="回卧室电脑结案"
-		4:objective="断电 · 找卧室移门旁的应急配电箱"
-		_:objective="异常记录 %d / %d · %s"%[found.size(),CLUES.size(),CLUES[goal].where]
-	for i in CLUES.size():targets[i].visible=i==goal
-	targets[3].visible=goal==4
-	targets[4].visible=goal==ESCAPE_CHOICE
-	targets[5].visible=goal==ESCAPE_CHOICE
-	targets[-1].visible=goal==3
-	briefing.text="夜间校验     /     "+objective
-	var warning:=""
-	if found.has(1):
-		warning="  手电 %d%%"%roundi(charge*100.)
-		if stalled_by_light:warning+=" · 照住它，但别久留"
-		elif pressure>.22:warning+=(" · 别被堵住" if escape_waiting() else " · 退回卧室")
-		elif charge<.28:warning+=" · 关灯回充"
-	report.text="点击游戏继续，Esc 返回电脑。" if focus_paused else history_text+warning
-	echo_status.visible=found.has(1) and not focus_paused
-	if echo_status.visible:
-		var level:=clampi(ceili(echo*5.),0,5)
-		var signal_text:="●".repeat(level)+"○".repeat(5-level)
-		if not occupied_wing() and not escape_waiting():echo_status.text="卧室安全   ·   回声 "+signal_text
-		elif echo_hunt>0.:echo_status.text="有人回应了  ·  离开刚才的位置"
-		elif echo>=ECHO_WARN:echo_status.text="脚步有回音  ·  停步或按住 Shift  "+signal_text
-		else:echo_status.text="回声 "+signal_text+"   ·   Shift 轻步"
-		echo_status.modulate=Color("#ffb69f") if echo_hunt>0. or echo>=ECHO_WARN else Color.WHITE
+	match stage:
+		CLOCK:objective="去卧室床头看看"
+		BOWL:objective="查看厨房岛台上的空碗"
+		POWER:objective="拉下的开关在卧室移门外侧 · 对准琥珀色扳片"
+		LISTEN:objective="核对三处声音记录   %d/3"%tone_notes.size()
+		RECORD:objective="把缺失的一小节还给客厅记录仪"
+		RETURN:objective="回卧室电脑结案"
+	briefing.text="夜间校验  /  "+objective
+	report.text="点击画面继续，Esc 返回电脑。" if focus_paused else history_text
+	note_panel.visible=notes_open and stage>=LISTEN and not focus_paused
+	if note_panel.visible:
+		var lines:=PackedStringArray()
+		for i in 3:lines.append(str(tone_notes.get(i,WHERE[i]+"：尚未校验")))
+		note_panel.text="抄录在手记上
+"+"
+".join(lines)
+	sequence_hud.visible=stage==RECORD and not focus_paused
+	if sequence_hud.visible:
+		var slots:=PackedStringArray(["＿","＿","＿"])
+		for i in entered.size():slots[i]=TONE_NAME[entered[i]]
+		sequence_hud.text="已录入  "+("　/　".join(slots))+"    ·    Q 清空"
+	for i in 3:
+		targets[i].visible=(i==0 and stage==CLOCK) or (i==1 and stage==BOWL) or (stage==LISTEN and not tone_notes.has(i))
+	targets[3].visible=stage==POWER
+	targets[4].visible=stage==RECORD
+	targets[5].visible=stage==RETURN and exit_ready
 	var selected:=pick_target()
-	var task:="对准目标后按 E"
-	match selected:
-		MANUAL:task="按住 E  扳开门闩 · %d%%"%roundi(100.*clampf(manual_time/MANUAL_SECONDS,0.,1.))
-		REMOTE:task="E  拨动厨房继电器"
-		4:task="E  合上应急开关"
-		3:task="E  结束校验"
-		0,1,2:task="E  读取记录"
-	controls.text="WASD 行走   ·   鼠标 环顾   ·   "+task+"   ·   F 手电   ·   Esc 退出"
+	if selected==POWER:targets[3].hide()
+	if selected>=KEY_BASE:targets[4].hide()
+	var key_hint:="对准目标"
+	if selected in [CLOCK,BOWL]:key_hint="E 查看"
+	if selected==POWER:key_hint="E 合上应急开关"
+	if selected>=HEAR_BASE and selected<HEAR_BASE+3:key_hint=("E 重听" if tone_notes.has(selected-HEAR_BASE) else "E 核对声音")+" · "+TONE_NAME[selected-HEAR_BASE]
+	if selected>=KEY_BASE:key_hint="E 输入"+TONE_NAME[selected-KEY_BASE]
+	if selected==RETURN:key_hint="E 结束校验"
+	controls.text="WASD 行走  ·  "+key_hint+"  ·  F 手电  ·  Esc 退出"+("  ·  R 手记" if stage>=LISTEN else "")
+
+func press_tape(i:int) -> void:
+	var tile:=tone_dials[i]
+	tile.position.y=BUTTON_AT[i].y-.005
+	create_tween().tween_property(tile,"position:y",BUTTON_AT[i].y+.004,.20)
+	use_note(i,tile.position)
+	entered.append(i)
+	dial_materials[i].emission_energy_multiplier=.36
+	if entered.size()<3:return
+	var success:=entered==answer
+	entered.clear()
+	for m in dial_materials:m.emission_energy_multiplier=.12
+	if success:
+		stage=RETURN
+		exit_ready=false
+		ending_cooldown=3.2
+		notes_open=false
+		cue.stop()
+		play_ending()
+		history_text="［三声在走廊尽头连成一句］录音最后说：没事，我到家了。"
+	else:
+		history_text="［走带停了］这一遍没有接上。顺序已清空，按 R 看手记后可重试。"
 
 func interact() -> void:
 	var idx:=pick_target()
-	if idx<0:
-		history_text="看清目标后再操作。"
-	elif idx==MANUAL:
-		manual_pressed=true
-	elif idx==REMOTE:
-		release_escape("厨房继电器")
-		return
-	elif idx==CLUES.size():
-		var exit_text:="已从%s退出校验。住宅存档未改动。"%escape_route
-		close()
-		room.hud.tell(exit_text)
-		return
-	elif idx==CLUES.size()+1:
+	if idx<0:return
+	if idx==CLOCK:
+		stage=BOWL
+		clock_readout.text="02:17"
+		history_text="02:17 又走了一格。钟背写着：去厨房听空碗，那里收过一卷带。"
+	elif idx==BOWL:
+		stage=POWER
+		clock_tick.stop()
+		clock_readout.modulate=Color("#62544b")
+		play_click(TONE_AT[1],-27.,"drawer")
+		history_text="［屋里的电流声一点点停了］先用门边的应急开关。"
+	elif idx==POWER:
+		stage=LISTEN
 		restored=true
-		breaker_handle.position.y=PANEL.y+.023
-		breaker_handle.rotation.z=-.30
-		threat_delay=2.35
-		pressure=maxf(0.,pressure-.24)
-		play_click(PANEL,-12.)
+		breaker_handle.position=BREAKER_ON
+		breaker_handle.rotation.z=-.29
+		breaker_led.albedo_color=Color("#d7c297")
+		breaker_led.emission=breaker_led.albedo_color
+		play_click(breaker_handle.position,-17.)
 		reveal_imprint()
-		history_text="配电箱右边，灯亮之前没有这个影子。［墙里传出一声表针声］"
-	else:
-		found[idx]=true
-		history_text=str(CLUES[idx].note)
-		if idx==0:history_text+="  去厨房岛台核对水声。"
-		if idx==1:
-			stage_break()
-			history_text="电断了。门边有应急开关。手电能挡住它；脚步太响时停下或按住 Shift。"
-		if idx==2:second_watch()
+		history_text="灯亮前，配电箱右边没有这道影子。［墙里传出一声表针响］"
+	elif idx==RETURN:
+		close()
+		room.hud.tell("夜间校验已结束。「我到家了。」住宅存档未改动。")
+		return
+	elif idx>=KEY_BASE:
+		press_tape(idx-KEY_BASE)
+	elif idx>=HEAR_BASE:
+		var i:=idx-HEAR_BASE
+		var note:=note_text(i)
+		tone_notes[i]=note
+		use_note(i,TONE_AT[i])
+		history_text="［"+TONE_NAME[i]+"］"+note
+		if tone_notes.size()==3 and stage==LISTEN:
+			stage=RECORD
+			notes_open=true
 	update_overlay()
 
 func _input(event:InputEvent) -> void:
@@ -853,35 +783,43 @@ func _input(event:InputEvent) -> void:
 
 func handle(event:InputEvent) -> void:
 	if not active:return
-	if event is InputEventKey and not event.echo:
+	if event is InputEventKey and event.pressed and not event.echo:
 		var key:int=event.physical_keycode if event.physical_keycode!=0 else event.keycode
-		if not event.pressed:
-			if key==KEY_E:manual_pressed=false
-			return
 		if key==KEY_ESCAPE:
 			close()
 			return
 		if focus_paused:return
 		match key:
 			KEY_E:interact()
-			KEY_F:
-				if lamp.visible:lamp.hide()
-				elif charge>.10:lamp.show()
-				else:history_text="手电过热，关着等它恢复。"
+			KEY_F:lamp.visible=not lamp.visible
+			KEY_R:
+				if stage>=LISTEN:
+					notes_open=not notes_open
+					update_overlay()
+			KEY_Q:
+				if stage==RECORD:
+					entered.clear()
+					for m in dial_materials:m.emission_energy_multiplier=.12
+					update_overlay()
 	elif event is InputEventMouseMotion and not focus_paused:
 		yaw-=event.relative.x*.0027
 		pitch=clampf(pitch-event.relative.y*.0027,-1.26,1.26)
 		camera.rotation=Vector3(pitch,yaw,0.)
 	elif event is InputEventMouseButton and focus_paused and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
 		focus_paused=false
+		if music:music.stream_paused=false
+		if cue:cue.stream_paused=false
+		if clock_tick:clock_tick.stream_paused=false
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 		update_overlay()
 
 func _notification(what:int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and active:
 		focus_paused=true
-		manual_pressed=false
 		if player:player.velocity=Vector3.ZERO
+		if music:music.stream_paused=true
+		if cue:cue.stream_paused=true
+		if clock_tick:clock_tick.stream_paused=true
 		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 		update_overlay()
 
@@ -898,6 +836,9 @@ func close() -> void:
 	if is_instance_valid(surface):
 		surface.hide()
 		surface.queue_free()
+	if music:music.stop()
+	if cue:cue.stop()
+	if clock_tick:clock_tick.stop()
 	if is_instance_valid(view):
 		view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		view.queue_free()
