@@ -101,3 +101,44 @@ func run(t,g) -> void:
 	if DisplayServer.get_name()!="headless":
 		await pose(t,g,Vector3(17.75,0.,2.28),Vector3(18.52,1.04,2.19))
 		await t.shot("courtyard-vase")
+	await run_habitat(t,g,walk)
+
+func run_habitat(t,g,walk) -> void:
+	var garden=g.home.garden
+	var habitat=garden.habitat
+	var herbs=g.home.herbs
+	g.s.weather=0
+	g.s.forecast=0
+	g.air.rainfall=0.
+	g.air.update_appearance()
+	t.check(not habitat.filled() and not habitat.water.visible,"dry garden habitat shows the empty physical basin")
+	# Advancing the garden day returned the can to its indoor rack. Give the
+	# already-proven common can a known garden starting pose for this subcase.
+	herbs.data.water=1
+	g.props.put_down(herbs.can,Transform3D(Basis.IDENTITY,Vector3(17.62,.15,.77)))
+	await pose(t,g,Vector3(17.53,.015,1.51),herbs.can.global_position+Vector3.UP*.032)
+	await walk.tap(KEY_E)
+	t.check(herbs.holding(),"the same watering can is acquired with the ordinary E action")
+	await walk.wait_real(.20)
+	var route=preload("res://home/herb_care_checks.gd").new()
+	t.check(await route.along(t,g,walk,[Vector3(17.57,0.,.15),Vector3(17.37,0.,-1.59),Vector3(17.22,0.,-2.07)]) and herbs.holding(),"carry the shared watering can along the real path to the basin")
+	await pose(t,g,Vector3(17.22,.015,-2.07),habitat.BASIN+Vector3.UP*.025)
+	if not (habitat.focus(herbs) and herbs.holding()):
+		print("QA BATH focus held=",herbs.holding()," cam=",g.camera.global_position," action=",g.action_id," hit=",g.props.hand_ray(g.camera,2.1) if herbs.holding() else {})
+	t.check(habitat.focus(herbs) and "鸟浴盆" in herbs.held_hint(),"held can points at the real basin body, not a fake HUD action")
+	await walk.tap(KEY_F)
+	t.check(habitat.filled() and habitat.water.visible and herbs.data.water==0,"normal F pours one shared dose visibly into the birdbath")
+	await walk.wait_real(1.1)
+	await walk.tap(KEY_E)
+	await pose(t,g,Vector3(16.30,.012,-1.82),habitat.WATCH)
+	t.check(g.action_id=="home_garden_watch","nearby bench observation plaque is reachable with the same E targeting")
+	await walk.wait_real(4.15)
+	t.check(habitat.state=="drink" and habitat.guest.visible and habitat.guest.position.distance_to(habitat.PERCH)<.04,"waiting at a respectful distance brings a real animated sparrow to the basin")
+	await walk.tap(KEY_E)
+	t.check(habitat.data.bird_day==int(g.s.day),"E records an observed animal behavior rather than granting a reward on sight")
+	if DisplayServer.get_name()!="headless":
+		await pose(t,g,Vector3(16.30,.012,-1.82),habitat.BASIN+Vector3.UP*.20)
+		await t.shot("courtyard-birdbath-observation")
+	await pose(t,g,Vector3(17.20,.012,-2.16),habitat.BASIN+Vector3.UP*.070)
+	await walk.wait_real(.18)
+	t.check(habitat.state=="leave" or habitat.state=="away","walking up close frightens the sparrow away naturally")

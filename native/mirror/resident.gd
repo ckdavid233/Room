@@ -31,6 +31,8 @@ var avatar:Node3D
 var lower_meshes:Array[MeshInstance3D]=[]
 var lower_instances:Array[RID]=[]
 var lower_visible:=false
+var wet_cloth:ShaderMaterial
+var wet_overlay_on:=false
 var requested:=false
 var pelvis_rest:=Vector3.ZERO
 var blink_due:=3.65
@@ -171,6 +173,25 @@ func load_body() -> bool:
 	skeleton.reset_bone_poses()
 	return true
 
+func update_wet_overlay(floor_y:float) -> void:
+	var wade=room.forest_visit.wade
+	var damp:float=wade.moisture if wade else 0.
+	var want:=damp>.004
+	if want:
+		if not wet_cloth:
+			wet_cloth=ShaderMaterial.new()
+			wet_cloth.shader=preload("res://forest/wade_cloth.gdshader")
+			wet_cloth.render_priority=3
+		wet_cloth.set_shader_parameter("amount",damp)
+		wet_cloth.set_shader_parameter("hem",wade.soaked_height)
+		wet_cloth.set_shader_parameter("sole_y",floor_y)
+	if want==wet_overlay_on:return
+	wet_overlay_on=want
+	for mesh in lower_meshes:mesh.material_overlay=wet_cloth if want else null
+	if rocketbox_shell:rocketbox_shell.material_overlay=wet_cloth if want else null
+	var rid:=wet_cloth.get_rid() if want else RID()
+	for instance in lower_instances:RenderingServer.instance_geometry_set_material_overlay(instance,rid)
+
 func render_lower(want:bool) -> void:
 	if not want:
 		if lower_visible:
@@ -186,6 +207,7 @@ func render_lower(want:bool) -> void:
 			RenderingServer.instance_set_layer_mask(instance,FIRST_PERSON_LAYER)
 			RenderingServer.instance_geometry_set_cast_shadows_setting(instance,RenderingServer.SHADOW_CASTING_SETTING_OFF)
 			if skin:RenderingServer.instance_attach_skeleton(instance,skin.get_skeleton())
+			if wet_overlay_on:RenderingServer.instance_geometry_set_material_overlay(instance,wet_cloth.get_rid())
 			lower_instances.append(instance)
 	for index in lower_instances.size():
 		var instance:=lower_instances[index]
@@ -488,6 +510,7 @@ func pose(dt:float) -> void:
 	var load_side:=-sin(phase)*pace*(1.-.72*crouch)
 	var support_drop:=-.032*pace*(.5+.5*cos(2.*phase-.46))
 	global_position=player+Vector3.UP*(-.011-.355*crouch)
+	update_wet_overlay(player.y)
 	global_rotation=Vector3(-PI*.48 if resting else 0.,body_yaw,0.)
 	var weight_shift:=(.22+.62*sin(idle*.61))*(1.-pace)*(1.-crouch)
 	skeleton.set_bone_pose_position(ids.root,pelvis_rest+Vector3(.016*weight_shift+.039*load_side,support_drop,0.))

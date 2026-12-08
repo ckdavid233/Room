@@ -7,7 +7,7 @@ import zipfile
 
 LICENSES = (
     'Bedding.txt', 'Cushion.txt', 'Darkroom.txt', 'Desk.txt', 'Engine-third-party.txt',
-    'Engine.txt', 'Furnishings.txt', 'Hand.txt', 'Household.txt', 'MaShanZheng-OFL.txt',
+    'Engine.txt', 'Forest.txt', 'Waterways.txt', 'Furnishings.txt', 'Hand.txt', 'Household.txt', 'MaShanZheng-OFL.txt',
     'Resident.txt', 'Surfaces.txt', 'Textures.txt', 'WorkLight.txt',
 )
 HELP = '''栖间 · Afterlight {version} | Windows x64 正式版

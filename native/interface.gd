@@ -270,7 +270,7 @@ func hud() -> void:
 			paper_sign("action",str(room.prompt),sign_y,17)
 		if not room.forest_visit.active:room.guide.nav(self)
 		var controls:="WASD  移动       E  互动       P  相机       J  光影手记       F1  手册       F7  居家手记"
-		if room.forest_visit.active:controls="WASD  漫步       E  返回前院       F6  指南"
+		if room.forest_visit.active:controls="WASD  漫步       E  互动       F6  指南"
 		elif room.s.recorder:controls+="       V  收音"
 		line_text(Vector2(34,size.y-35),controls,16)
 		line_text(Vector2(size.x-220,size.y-35),"Esc   返回前院" if room.forest_visit.active else "Esc   暂停",15,PALE,sans,182,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -345,7 +345,7 @@ func interaction_guide() -> void:
 	else:
 		var d:Dictionary=room.home.d
 		if room.forest_visit.active:
-			info=PackedStringArray(["林溪小径","WASD 漫步，Esc 回前院。"])
+			info=PackedStringArray(["林溪小径","对准值守屋的门、巡溪簿或桌灯按 E。","返程可以对准来路的石灯按 E，或按 Esc。"])
 		elif str(room.action_id)=="home_forest_trail":
 			info=PackedStringArray(["林溪小径","E 前往林溪，随时 Esc 回来。"])
 		elif str(room.action_id).begins_with("home_garden_"):

@@ -82,7 +82,7 @@ $licenses = Join-Path $game 'Licenses'
 New-Item -ItemType Directory -Force -Path $licenses | Out-Null
 $staticLicenses = Join-Path $projectRoot 'Windows/Licenses'
 if ([IO.Path]::GetFullPath($licenses) -ine [IO.Path]::GetFullPath($staticLicenses)) {
-    foreach ($name in @('Bedding.txt','Engine-third-party.txt','Engine.txt','Textures.txt')) {
+    foreach ($name in @('Bedding.txt','Engine-third-party.txt','Engine.txt','Textures.txt','Waterways.txt')) {
         Copy-Item -LiteralPath (Join-Path $staticLicenses $name) -Destination $licenses -Force
     }
 }

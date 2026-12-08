@@ -52,9 +52,32 @@ func run(tester,room) -> void:
 	tester.check(linen.inverted_cells()==0,"oblique dragging does not invert the overlapped cloth layers")
 	tester.check(room.hands.contact_error<.04 and room.hands.cloth_elbow_clearance>.18,"a diagonal pull stays attached without swinging the sleeve under the seam")
 	await tester.shot("14b-pulling-across-the-duvet")
+	e=e.duplicate()
+	e.relative=Vector2(-630,-39)
+	Input.parse_input_event(e)
+	await room.get_tree().create_timer(.34).timeout
+	var hand=room.hands
+	var peak:=0.
+	var line:PackedVector3Array=hand.sleeve_curve
+	for i in range(1,line.size()-1):
+		peak=maxf(peak,rad_to_deg((line[i]-line[i-1]).angle_to(line[i+1]-line[i])))
+	print("QA SLEEVE FAR-LEFT curve_rings=",line.size()," largest_step_deg=",peak," centre_depth=",hand.sleeve_min_depth," screen_width=",hand.sleeve_screen_width," contact_error=",hand.contact_error," left_hand=",hand.left)
+	tester.check(hand.flowing_sleeve.visible and not hand.upper.visible and not hand.fore_sleeve.visible and peak<24. and hand.sleeve_min_depth>=.12 and hand.sleeve_screen_width<=.057 and hand.contact_error<.035,"far-left cloth drag uses the continuous sleeve, clear of camera, and keeps grip")
+	await tester.shot("14c-duvet-far-left")
+	e=e.duplicate()
+	e.relative=Vector2(1140,11)
+	Input.parse_input_event(e)
+	await room.get_tree().create_timer(.39).timeout
+	print("QA SLEEVE FAR-RIGHT left_hand=",hand.left," contact_error=",hand.contact_error)
+	tester.check(hand.active_contact and hand.contact_error<.045,"right-side sweep holds contact after the anatomical hand exchange")
+	await tester.shot("14d-duvet-far-right")
 	grip=grip.duplicate()
 	grip.pressed=false
 	Input.parse_input_event(grip)
+	Input.flush_buffered_events()
+	tester.check(linen.grabbed==-1,"key-up immediately releases the folded cloth")
+	room.hands._process(.022)
+	tester.check(room.hands.engaged and room.hands.flowing_sleeve.visible and not room.hands.upper.visible,"the old hard sleeve does not pop back during rapid release")
 	await room.get_tree().create_timer(3.45).timeout
 	tester.check(linen.grabbed==-1 and linen.settled and not linen.is_physics_processing(),"cloth falls, settles and solver sleeps")
 	var old=room.Memory.new()

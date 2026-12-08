@@ -6,6 +6,7 @@ signal solved
 signal archive_order_changed(new_order:Array)
 signal archive_publish_requested
 signal night_audit_requested
+signal pulse_range_requested
 
 const STORE := "user://terminal.cfg"
 const CANVAS := Vector2(1024, 576)
@@ -324,6 +325,8 @@ func key(code: int) -> void:
 		night_audit_requested.emit()
 	elif page==Page.DESKTOP and code==KEY_Y:
 		_set_page(Page.NIGHT_AUDIT)
+	elif page==Page.DESKTOP and code==KEY_B:
+		pulse_range_requested.emit()
 	elif page==Page.DESKTOP and code==KEY_M:
 		_set_page(Page.ARCADE)
 	elif page==Page.ARCADE:
@@ -385,6 +388,7 @@ func pointer(uv: Vector2) -> void:
 		elif Rect2(55,407,327,64).has_point(p):_set_page(Page.OPTICS)
 		elif Rect2(395,407,300,64).has_point(p):_set_page(Page.HOME)
 		elif Rect2(695,409,279,61).has_point(p):_set_page(Page.NIGHT_AUDIT)
+		elif Rect2(407,474,256,43).has_point(p):pulse_range_requested.emit()
 		elif Rect2(692,474,279,43).has_point(p):_set_page(Page.ARCADE)
 	elif page==Page.ARCADE:
 		arcade.click(p)
@@ -577,6 +581,9 @@ func _draw_desktop() -> void:
 	_rounded(Rect2(692,416,279,43),3,Color("#41302d"))
 	_label("夜间校验",711,444,19,CREAM,bold)
 	_label("独立故事    Y",842,443,15,Color("#e9cb9d"),mono)
+	_rounded(Rect2(407,474,256,43),4,Color("#263e50"))
+	_label("极光校准场",425,502,19,CREAM,bold)
+	_label("3D    B",574,501,15,Color("#a8c9dd"),mono)
 	_rounded(Rect2(692,474,279,43),3,Color("#21443e"))
 	_label("脉冲方阵",711,502,19,CREAM,bold)
 	_label("复古街机    M",842,501,15,MINT,mono)

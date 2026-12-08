@@ -8,6 +8,9 @@ uniform bool has_normal=false;
 uniform sampler2D scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D scan_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_trail_scan=false;
+uniform bool has_litter=false;
+uniform sampler2D litter_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D litter_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D trail_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D trail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 ground_pos;
@@ -66,17 +69,32 @@ void fragment(){
 			normal_depth=mix(normal_depth,.37,trail);
 			dry=mix(dry,clamp(scanned.a,.70,.99),trail);
 		}
+		if(has_litter){
+			vec2 foliage_uv=p.xz*.47+vec2(.12,-.21);
+			float mottled=sin(p.x*.94+p.z*1.4)*sin(p.z*.76-p.x*.58);
+			float bank_cover=smoothstep(.16,.70,(COLOR.g-.42)*2.12+.23+.18*mottled)*.87;
+			bank_cover*=1.-smoothstep(.12,.70,COLOR.b);
+			vec3 litter_color=texture(litter_scan,foliage_uv).rgb*vec3(.97,1.04,.88);
+			color=mix(color,litter_color,bank_cover);
+			soil_normal=mix(soil_normal,texture(litter_normal,foliage_uv).rgb,bank_cover);
+			normal_depth=mix(normal_depth,.59,bank_cover);
+		}
 		NORMAL_MAP=soil_normal;
 		NORMAL_MAP_DEPTH=normal_depth;
 	}else if(style==1){
 		float cleavage=sin(p.y*25.8+p.x*3.1+sin(p.z*2.1)*.69);
 		float seams=smoothstep(.79,.968,cleavage);
 		float moss=smoothstep(.32,.74,n.y*.68+COLOR.g*.46+clumps*.20);
-		color=mix(vec3(.235,.25,.228),vec3(.204,.297,.064),moss);
+		color=mix(vec3(.185,.209,.193),vec3(.147,.231,.069),moss);
 		color*=.73+.24*speck+.16*COLOR.r-.15*seams;
 		if(has_scan){
 			vec2 planar=n.y>.55?p.xz*.51:vec2(p.x+p.z,p.y)*.58;
 			color*=mix(vec3(.88),texture(scan,planar).rgb*1.6,.46);
+		}
+		if(has_litter){
+			vec2 stone_face=n.y>.50?p.xz*.76:vec2(p.x+p.z,p.y)*.68;
+			vec3 leaf_bits=texture(litter_scan,stone_face).rgb;
+			color=mix(color,leaf_bits*vec3(.72,.86,.68),moss*.54);
 		}
 		dry=mix(.52,.92,moss);
 	}else if(style==2 || style==3){

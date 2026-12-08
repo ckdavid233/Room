@@ -21,6 +21,7 @@ var woods:ShaderMaterial
 var roof:ShaderMaterial
 var leaf:ShaderMaterial
 var needles:ShaderMaterial
+var hazel:ShaderMaterial
 var scanned_needle_cards:=0
 var exit_gateway:Node3D
 var water:ShaderMaterial
@@ -30,6 +31,8 @@ var fall_mesh:MeshInstance3D
 var view_environment:Environment
 var local_sun:DirectionalLight3D
 var tree_count:=0
+var creek_scan_meshes:Array[Mesh]=[]
+var near_scan_total:=0
 var triangles:=0
 
 func setup() -> void:
@@ -51,20 +54,28 @@ func setup() -> void:
 		needles=ShaderMaterial.new()
 		needles.shader=preload("res://forest/forest_needles.gdshader")
 		needles.set_shader_parameter("sprouts",load("res://forest/pine_needles.webp"))
+	var leaves_path:="res://atmosphere/courtyard-leaves.webp"
+	if ResourceLoader.exists(leaves_path):
+		hazel=ShaderMaterial.new()
+		hazel.shader=preload("res://forest/forest_needles.gdshader")
+		hazel.set_shader_parameter("sprouts",load(leaves_path))
 	ground()
 	stream()
+	cache_creek_rock_scans()
 	creek_rocks()
 	place_scan_rocks()
 	cabin()
 	footbridge()
 	grove()
+	habitat_details()
 	distant_woodland()
 	downstream_bend()
 	boundaries()
 	make_exit()
+	preload("res://forest/forest_fauna.gd").new().attach(self)
 	flush()
 	if OS.get_cmdline_user_args().has("--forest-visit-check"):
-		print("QA FOREST cards=",scanned_needle_cards," trees=",tree_count," cabin_scan=",woods.get_shader_parameter("has_scan")," cabin_normal=",woods.get_shader_parameter("has_normal"))
+		print("QA FOREST cards=",scanned_needle_cards," trees=",tree_count," cabin_scan=",woods.get_shader_parameter("has_scan")," cabin_normal=",woods.get_shader_parameter("has_normal")," near_scan_rocks=",near_scan_total," forest_ferns=",find_children("FernScan*","MeshInstance3D",false,false).size()," moss_litter=",soil.get_shader_parameter("has_litter")," real_hdr=",view_environment.sky.sky_material is PanoramaSkyMaterial)
 
 func set_active(on:bool) -> void:
 	visible=on
@@ -102,6 +113,13 @@ func surface(style:int,color:Color) -> ShaderMaterial:
 			m.set_shader_parameter("has_trail_scan",true)
 			m.set_shader_parameter("trail_scan",load(trail_material))
 			m.set_shader_parameter("trail_normal",load(trail_normal))
+	if style in [0,1]:
+		var litter:="res://forest/moss_litter.webp"
+		var litter_normal:="res://forest/moss_litter_normal.webp"
+		if ResourceLoader.exists(litter) and ResourceLoader.exists(litter_normal):
+			m.set_shader_parameter("has_litter",true)
+			m.set_shader_parameter("litter_scan",load(litter))
+			m.set_shader_parameter("litter_normal",load(litter_normal))
 	return m
 
 func channel(z:float) -> float:
@@ -110,33 +128,63 @@ func channel(z:float) -> float:
 func half_channel(z:float) -> float:
 	return 1.15+.24*sin(z*.37+.5)+.38*smoothstep(2.,8.,z)
 
+func trail_axis(z:float) -> float:
+	# A bent arrival track reveals the bridge and then turns toward the cabin clearing.
+	var lower:=2.26+sin(z*.52)*.55+sin(z*.22+.4)*.34
+	var bend:=smoothstep(.0,1.,(4.90-z)*.19)
+	return lerpf(lower,6.08+sin(z*.47)*.36,bend)
+
 func terrain_y(x:float,z:float) -> float:
 	var off:=absf(x-channel(z))
-	var edge:=smoothstep(half_channel(z)*.82,half_channel(z)+.96,off)
-	var h:=lerpf(-.095,.43,edge)+noise.get_noise_2d(x,z)*lerpf(.069,.26,edge)
+	var wet_foot:=half_channel(z)
+	var edge:=smoothstep(wet_foot*.82,wet_foot+.96,off)
+	var h:=lerpf(-.095,.43,edge)+noise.get_noise_2d(x,z)*lerpf(.069,.24,edge)
 	var rise:=smoothstep(0.,1.,(-z-8.4)*.34)
 	var left:=1.-smoothstep(-5.,1.2,x)
 	h+=rise*left*(1.36+noise.get_noise_2d(x*.81,z*.78)*.49)
-	h+=smoothstep(3.9,9.,absf(x))*(.24+.48*noise.get_noise_2d(x*.62+25.,z*.69))
-	# Packed trails remain gentle enough for the same first-person capsule on both banks.
+	var wider:=smoothstep(wet_foot+.60,wet_foot+3.2,off)
+	var shelf:=.42 + .33*sin(z*.30-x*.47)+.22*noise.get_noise_2d(x*.58,z*.61)
+	var side:=smoothstep(3.00,9.30,absf(x))
+	h+=side*wider*shelf
+	# Small natural hummocks behind the creek shoulder, not uniform flat planes.
+	var hummock:=exp(-pow((x+5.12)/2.82,2.)-pow((z-3.06)/4.10,2.))*.56
+	hummock+=exp(-pow((x-9.70)/1.72,2.)-pow((z-3.20)/4.44,2.))*.54
+	h+=hummock*wider
+	# Keep the established entrance, bridge ramps and planned physical cabin step traversable.
 	if x>1. and x<3.6 and z>1.6 and z<10.3:h=lerpf(h,.39,.74)
+	if z> -2.05 and z<2.4 and x>4.6 and x<7.56:
+		var cabin_lane:float=(1.-smoothstep(.49,1.43,absf(x-6.32)))
+		h=lerpf(h,.43,cabin_lane*.91)
+	# The playable cabin's finished floor is y=.65. Terrain must stay under it,
+	# even where the rise on the east bank passes behind the porch.
+	var cabin_pc:float=smoothstep(3.30,3.60,x)*(1.-smoothstep(8.34,8.66,x))
+	cabin_pc*=smoothstep(-6.25,-5.94,z)*(1.-smoothstep(-1.51,-1.10,z))
+	h=lerpf(h,minf(h,.48),cabin_pc)
+	# Sink the grade beneath the raised wood deck, with the shoulder beginning outside its beam.
+	var porch_pc:float=smoothstep(3.58,3.92,x)*(1.-smoothstep(8.04,8.49,x))
+	porch_pc*=smoothstep(-1.94,-1.63,z)*(1.-smoothstep(-.35,.12,z))
+	h=lerpf(h,minf(h,.462),porch_pc)
+	if absf(z-1.8)<.90 and off<wet_foot+1.35:
+		h=lerpf(h,lerpf(-.10,.415,smoothstep(wet_foot*.84,wet_foot+.30,off)),.73)
 	return h
 
 func ground_tone(x:float,z:float) -> Color:
-	var bank:=clampf((absf(x-channel(z))-half_channel(z))*.77,0.,1.)
-	var muddy:=.5+.5*noise.get_noise_2d(x*.81-8.,z*.71)
-	# Blue carries the packed footpath weight; alpha describes bank dryness.
-	var trail_axis:=2.0+sin(z*.61)*.42+.27*sin(z*.27+.5)
-	var path:=1.-smoothstep(.26,1.13,absf(x-trail_axis)+.18*(muddy-.45))
-	path*=smoothstep(-3.8,.6,z)*bank
-	var moss:=bank*(1.-path*.94)*smoothstep(.16,.76,muddy)
-	return Color(.49+.20*bank,.43+.37*moss,path,.63+.35*bank)
+	var d:=absf(x-channel(z))-half_channel(z)
+	var bank:=clampf(d*.79,0.,1.)
+	var dirt:=.5+.5*noise.get_noise_2d(x*.81-8.,z*.71)
+	var clearway:=smoothstep(-3.5,-.68,z)
+	var trail:=1.-smoothstep(.31,1.19,absf(x-trail_axis(z))+.18*(dirt-.45))
+	var bridge_trail:float=(1.-smoothstep(.32,.83,absf(z-1.82)))*smoothstep(-.60,2.01,x)*(1.-smoothstep(4.80,6.42,x))
+	var path:=maxf(trail*clearway,bridge_trail)*bank
+	var moss:=bank*(1.-path*.94)*smoothstep(.20,.70,dirt)
+	var leaf_mix:=smoothstep(.14,.79,.43+.48*noise.get_noise_2d(x*.33+39.,z*.41))*(1.-path)
+	return Color(.53+.15*bank+.07*leaf_mix,.43+.37*moss,path,.60+.34*bank)
 
 func ground() -> void:
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const NX:=60
-	const NZ:=70
+	const NX:=77
+	const NZ:=88
 	for i in NX:
 		for j in NZ:
 			var a:=Vector2(lerpf(-11.,11.8,float(i)/NX),lerpf(-15.6,12.5,float(j)/NZ))
@@ -232,10 +280,10 @@ func pole(mat:Material,a:Vector3,b:Vector3,r0:float,r1:float,sides:=7,tint:=Colo
 func flush() -> void:
 	for m:Material in batches:
 		var st:SurfaceTool=batches[m]
-		if m is ShaderMaterial and m!=needles and m.get_shader_parameter("style") in [0,3]:st.generate_tangents()
+		if m is ShaderMaterial and m!=needles and m!=hazel and m.get_shader_parameter("style") in [0,3]:st.generate_tangents()
 		st.index()
 		var patch:=model("Batch_"+str(get_child_count()),st.commit(),m,true)
-		if m==leaf or m==needles:patch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+		if m==leaf or m==needles or m==hazel:patch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	batches.clear()
 
 func stream_strip(z0:float,z1:float,steps:int,fall:bool) -> ArrayMesh:
@@ -293,6 +341,12 @@ func boulder(at:Vector3,size_:Vector3,moss:float,solid:=false) -> void:
 			var r:=yaw+i*TAU/SIDES
 			row.append(at+Vector3(cos(r)*size_.x*shape*rng.randf_range(.80,1.12),size_.y*(lev+rng.randf_range(-.12,.12)),sin(r)*size_.z*shape*rng.randf_range(.81,1.17)))
 		rings.append(row)
+	var use_scan:=not creek_scan_meshes.is_empty() and at.z>-8.95 and at.z<12.04 and (size_.x>.46 or (at.z>4.50 and size_.x>.274))
+	if use_scan:
+		for trial in 3*SIDES:rng.randf()
+		place_boulder_scan(at,size_,yaw)
+		if solid:block(at,Vector3(size_.x*1.46,size_.y*1.26,size_.z*1.42))
+		return
 	for j in 3:
 		for i in SIDES:
 			var k:=(i+1)%SIDES
@@ -302,6 +356,31 @@ func boulder(at:Vector3,size_:Vector3,moss:float,solid:=false) -> void:
 	if solid:
 		block(at,Vector3(size_.x*1.46,size_.y*1.26,size_.z*1.42))
 
+func cache_creek_rock_scans() -> void:
+	const SOURCE:="res://forest/cc0-creek-rocks.glb"
+	if not ResourceLoader.exists(SOURCE):return
+	var source:PackedScene=load(SOURCE)
+	var lib:=source.instantiate()
+	for mesh:MeshInstance3D in lib.find_children("*","MeshInstance3D",true,false):
+		creek_scan_meshes.append(mesh.mesh)
+	lib.free()
+
+func place_boulder_scan(at:Vector3,dims:Vector3,yaw:float) -> void:
+	var index:=posmod(floori((at.x*2.7+at.z*4.3)*37.5),creek_scan_meshes.size())
+	var mesh:=creek_scan_meshes[index]
+	var bounds:AABB=mesh.get_aabb()
+	var size_:=Vector3(maxf(bounds.size.x,.1),maxf(bounds.size.y,.1),maxf(bounds.size.z,.1))
+	var scale_:=dims*Vector3(1.94,1.62,1.90)/size_
+	var rotation:=Basis(Vector3.UP,yaw)
+	var prop:=model("BankRockScan",mesh,null,true)
+	var embed:=0.
+	# This long slab at the shallow crossing meets the bed on only its uphill lip.
+	# Bury its channel-facing edge so it reads as a submerged bed stone, not a floating monolith.
+	if Vector2(at.x,at.z).distance_squared_to(Vector2(-1.48338,5.07204))<.0004:
+		embed=.155
+	prop.transform=Transform3D(rotation*Basis.from_scale(scale_),at+Vector3.UP*(dims.y*.04-embed)-rotation*Basis.from_scale(scale_)*bounds.get_center())
+	near_scan_total+=1
+
 func creek_rocks() -> void:
 	for i in 74:
 		var z:=rng.randf_range(-8.80,11.8)
@@ -310,6 +389,8 @@ func creek_rocks() -> void:
 		var r:=rng.randf_range(.13,.58)
 		if i<14:r=rng.randf_range(.47,.83)
 		if absf(z-1.8)<1.03:r*=.30
+		# This natural shallow crossing is deliberately kept clear of blocking boulders.
+		if absf(z-3.91)<.91:r=minf(.155,r*.31)
 		boulder(Vector3(x,terrain_y(x,z)+r*.19,z),Vector3(r,r*rng.randf_range(.55,.92),r*rng.randf_range(.75,1.37)),rng.randf_range(.31,.98),r>.56)
 	for i in 19:
 		var z:=rng.randf_range(-11.65,-9.12)
@@ -340,9 +421,48 @@ func place_scan_rocks() -> void:
 		slot.rotation.y=float(spec[4])
 		if spec[0]=="rock03":
 			block(slot.position+Vector3(0,.045,0),Vector3(.75,.34,.73))
+	var shoulder:MeshInstance3D=library.find_child("*rock05",true,false)
+	if shoulder:
+		var at:=Vector3(4.15,terrain_y(4.15,3.45)+.039,3.45)
+		var stone:=model("ForestShoulderScan",shoulder.mesh,null,true)
+		stone.position=at
+		stone.scale=Vector3.ONE*.687
+		stone.rotation.y=-.27
+		var body:=StaticBody3D.new()
+		body.name="ForestShoulderStone"
+		var shape:=CollisionShape3D.new()
+		var top:=BoxShape3D.new()
+		top.size=Vector3(.89,.516,1.21)
+		shape.shape=top
+		body.set_meta("mantle_anchor",Vector3(0,.258,0))
+		body.set_meta("mantle_label","溪径苔石")
+		collider(body,shape,at+Vector3(0,.151,0))
+		body.rotation.y=-.27
 	library.free()
 
 func cabin() -> void:
+	if OS.get_cmdline_user_args().has("--cabin-art-before") or OS.get_environment("AFTERLIGHT_CABIN_BEFORE")=="1":
+		cabin_before()
+		return
+	var architecture=preload("res://forest/cabin_architecture.gd").new()
+	add_child(architecture)
+	architecture.build()
+	for i in 1028:rng.randf()
+	# Keep real collision on the architecture, not a single invisible block.
+	# Front +Z, 1.02 m doorway. Door leaf and interior are independently owned.
+	block(Vector3(5.97,.463,-3.67),Vector3(4.57,.374,4.37))
+	block(Vector3(5.97,1.869,-5.67),Vector3(4.42,2.44,.18))
+	for x in [3.85,8.09]:
+		block(Vector3(x,1.869,-3.67),Vector3(.18,2.44,4.18))
+	block(Vector3(4.785,1.869,-1.67),Vector3(2.05,2.44,.18))
+	block(Vector3(7.505,1.869,-1.67),Vector3(1.35,2.44,.18))
+	block(Vector3(6.32,2.83,-1.67),Vector3(1.02,.46,.18))
+	block(Vector3(5.97,.53,-.988),Vector3(3.98,.17,1.22))
+	block(Vector3(6.32,.410,-.242),Vector3(1.43,.18,.26))
+	if OS.get_cmdline_user_args().has("--forest-visit-check"):
+		print("QA CABIN architecture_batches=",architecture.get_child_count()," triangles=",architecture.triangle_count," open_width=1.02 floor_y=.65")
+
+func cabin_before() -> void:
 	var c:=Vector3(5.97,.55,-3.72)
 	cuboid(rock,c+Vector3(0,-.19,0),Vector3(4.62,.56,4.29),Color(.63,.31,.62))
 	cuboid(woods,c+Vector3(0,.01,0),Vector3(4.52,.18,4.25),Color("#bda783"))
@@ -441,6 +561,23 @@ func footbridge() -> void:
 	var z:=1.80
 	var center:=channel(z)
 	var reach:=half_channel(z)+.40
+	# Two buried stone shoes visibly load the slopes; the bridge walk collider stays unchanged.
+	for side in [-1.,1.]:
+		var foot:=center+float(side)*(reach-.13)
+		var toe:=foot-float(side)*.22
+		var bottom:=minf(terrain_y(toe,z-.41),terrain_y(toe,z+.41))-.16
+		var crown:=.355
+		for course in 2:
+			var span:=lerpf(.56,.48,float(course))
+			var height:=(crown-bottom)*.5
+			var y:=bottom+(float(course)+.5)*height
+			for tile in 3:
+				var depth:=1.29/3.
+				var jitter:=.018*sin(float(tile*7+course*11)+float(side))
+				cuboid(rock,Vector3(foot+jitter,y,z+(float(tile)-1.)*depth),Vector3(span,height*.998,depth-.012),Color(.45+float(tile)*.06,.35+float(course)*.07,.48))
+		cuboid(roof,Vector3(foot,.368,z),Vector3(.52,.084,1.26),Color("#5d5144"))
+	for s in [-1.,1.]:
+		cuboid(roof,Vector3(center,.343,z+float(s)*.397),Vector3(reach*2.-.10,.099,.112),Color("#77604a"))
 	for i in 20:
 		var x:=center-reach+(i+.5)*2.*reach/20.
 		cuboid(woods,Vector3(x,.428,z),Vector3((reach*.10)-.007,.087,1.19),Color("#c0a583")*rng.randf_range(.83,1.14))
@@ -454,51 +591,56 @@ func footbridge() -> void:
 
 func spruce(at:Vector3,height:float,radius:float,shade:float,far:=false) -> void:
 	tree_count+=1
-	var bend:=Vector3(rng.randf_range(-.30,.28),0.,rng.randf_range(-.24,.29))
-	pole(bark,at,at+Vector3.UP*height*.48+bend,.16*radius,.098*radius,7,Color("#b39a75"))
-	pole(bark,at+Vector3.UP*height*.48+bend,at+Vector3.UP*height+bend*1.5,.098*radius,.025*radius,6,Color("#a68e71"))
-	var layers:=6 if far else 7
+	var seed:=fposmod(at.x*3.721+at.z*2.345,TAU)
+	var lean:=Vector3(sin(seed),0.,cos(seed))
+	var bend:=lean*(.16+radius*.19)
+	var bulk:=.15*radius
+	var stump:=at+Vector3.UP*height*.22+bend*.19
+	var rib:=at+Vector3.UP*height*.58+bend*.42
+	var top:=at+Vector3.UP*height+bend
+	pole(bark,at-Vector3.UP*.10,stump,bulk*1.33,bulk*.84,8,Color("#a28e69"))
+	pole(bark,stump,rib,bulk*.84,bulk*.51,7,Color("#9b8368"))
+	pole(bark,rib,top,bulk*.51,.014,6,Color("#9d8269"))
+	if not far:
+		for i in 4:
+			var a:=seed+i*1.77
+			var end:=at+Vector3(cos(a)*bulk*3.7,sin(i*2.2)*.035,sin(a)*bulk*3.8)
+			end.y=terrain_y(end.x,end.z)-.015
+			pole(bark,at+Vector3.UP*bulk*.72,end,bulk*.48,.012,5,Color("#937f62"))
+	var layers:=6 if far else 9
+	var low:=lerpf(.24,.44,shade)
+	var high:=lerpf(.94,.991,1.-shade)
 	for i in layers:
 		var f:=float(i)/float(layers-1)
-		var h:=height*(.30+.63*f)
-		var r:=radius*(1.-f*.83)*rng.randf_range(.85,1.11)
-		var center:=at+Vector3.UP*h+bend*f
-		var turn:=rng.randf_range(0.,TAU)
-		var branches:=7 if far else 10
+		var h:=height*lerpf(low,high,f)+(1.-f)*sin(seed+i*3.73)*height*.054
+		var cycle:=(.82+.21*sin(seed+i*1.9))*(1.11-.24*absf(sin(seed*.47+i*.66)))
+		var r:=radius*(1.-pow(f,.82)*.83)*cycle
+		var origin:=at+Vector3.UP*h+bend*f
+		var branches:=6 if far else (8 + (i%3))
 		for j in branches:
-			var alpha:=turn+j*TAU/branches
+			var alpha:=seed+i*2.399+j*TAU/branches+.17*sin(j*4.43+seed)
 			var az:=Vector3(cos(alpha),0.,sin(alpha))
-			var right:=Vector3(-az.z,0.,az.x)
-			var len_:=r*rng.randf_range(.72,1.18)
-			var tip:=center+az*len_+Vector3.DOWN*height*rng.randf_range(.024,.068)
-			var side:=center.lerp(tip,.56)+Vector3.UP*len_*.18
-			var color:=Color(.38+.22*shade,.55+.17*shade,.29+.17*shade,.91)*rng.randf_range(.80,1.16)
-			var near_crown:=not far and at.z>-7.5 and at.z<10.1 and (at.x>8.72 or at.x>-8.4)
-			if needles and not far:
-				var strip_tint:=color.lerp(Color("#a4a879"),.30)
-				photo_sprig(center,tip,az,right,r*.66,strip_tint,j%2==0)
-				# The two angled child boughs create depth without a solid triangle sheet.
-				if near_crown or i<4:
-					for lean in [-1.,1.]:
-						var sign_:=float(lean)
-						var beg:=center.lerp(tip,.28)
-						var aim:=tip.lerp(center,.17)+right*sign_*r*.41+Vector3.UP*r*.17
-						var spin:=(aim-beg).normalized()
-						var ridge:=Vector3(-spin.z,0.,spin.x).normalized().rotated(spin,sign_*.64)
-						photo_sprig(beg,aim,spin,ridge,r*.43,strip_tint*.92,sign_>0.)
-				continue
-			if near_crown and i<5:
-				needle_spray(center,tip,az,right,r,color)
-				continue
-			quad(leaf,center,side+right*r*.22,tip,side-right*r*.21,color)
-			var high:=side+Vector3.UP*.14*len_
-			tri(leaf,high,tip,side-right*r*.18,color*.83)
-			for k in (0 if far else 2):
-				var anchor:=center.lerp(tip,.41+.23*k)
-				tri(leaf,anchor+Vector3.UP*.12*r,anchor+az*r*.24+right*r*.23,anchor+az*r*.18,color*.91)
-				tri(leaf,anchor+Vector3.UP*.14*r,anchor+az*r*.18,anchor+az*r*.23-right*r*.25,color*.86)
+			var side:=Vector3(-az.z,0.,az.x)
+			var radial:float=(.78+.25*sin(seed+j*3.1+i*1.9))*(1.+.24*az.dot(lean))
+			var tip:=origin+az*r*radial+Vector3.DOWN*r*(.08+.31*absf(sin(j*2.19+seed)))
+			var color:=Color(.42+.26*shade,.56+.20*shade,.32+.14*shade,.91)*( .87+.16*sin(seed+alpha*2.2+i))
+			if needles:
+				photo_sprig(origin,tip,az,side.rotated(az,.12+.36*sin(seed+j*2.41)),r*.71,color,j%2==0)
+				if not far or (i<3 and j%2==0):
+					var index:=0
+					for lean_ in [-1.,1.]:
+						var sign_:=float(lean_)
+						var joint:=origin.lerp(tip,.24+float(index)*.16)
+						var end:=joint.lerp(tip,.74)+side*sign_*r*.42+Vector3.UP*r*(.079+.11*absf(sin(alpha*2.7+i)))
+						var direction:=(end-joint).normalized()
+						var tilted:=Vector3(-direction.z,0.,direction.x).normalized().rotated(direction,sign_*.79)
+						photo_sprig(joint,end,direction,tilted,r*.41,color*.92,sign_>0.)
+						index+=1
+			else:
+				needle_spray(origin,tip,az,side,r,color)
 	if not far and at.z>-8.5 and absf(at.x)<8.3:
 		block(at+Vector3.UP*1.24,Vector3(radius*.30,2.5,radius*.30))
+
 
 func photo_sprig(stem:Vector3,tip:Vector3,along:Vector3,right:Vector3,width:float,color:Color,alternate:bool) -> void:
 	var pivot:=.66 if alternate else .57
@@ -560,23 +702,117 @@ func fern(at:Vector3,size_:float) -> void:
 			old=p
 
 func grove() -> void:
-	for i in 97:
-		var z:=rng.randf_range(-15.1,11.7)
-		var x:=rng.randf_range(-10.55,11.23)
-		if z>-8.7 and x>-1.7 and x<8.85:continue
-		if absf(x-channel(z))<half_channel(z)+.72 and z>-10.9:continue
-		spruce(Vector3(x,terrain_y(x,z)-.07,z),rng.randf_range(4.5,10.9),rng.randf_range(.92,1.70),rng.randf())
-	for x in [-10.0,-8.0,-6.5,-4.5,-2.6,-.5,1.55,3.6,5.4,7.4,9.7,11.0]:
-		var z:=rng.randf_range(-15.1,-13.1)
-		spruce(Vector3(x,terrain_y(x,z),z),rng.randf_range(7.2,12.3),rng.randf_range(1.23,1.81),rng.randf())
-	for i in 56:
+	# Keep one opening over the creek. Cluster by depth instead of lining up the trunks.
+	for point in [Vector2(-3.17,7.42),Vector2(-4.49,4.37),Vector2(-6.84,6.35),Vector2(-4.74,11.04),Vector2(-4.52,-.42),Vector2(-7.14,-3.83),Vector2(7.62,9.78),Vector2(9.05,5.73),Vector2(9.72,3.08),Vector2(11.36,-1.86),Vector2(10.98,-7.88)]:
+		var size_:=rng.randf_range(1.59,2.52)
+		spruce(Vector3(point.x,terrain_y(point.x,point.y)-.09,point.y),rng.randf_range(8.5,12.7),size_,rng.randf_range(.24,.73))
+	for group in [[-6.8, -2.5, 2.54, 3.63, 20],[-7.8,5.3,2.58,5.30,22],[8.1,-8.3,2.82,4.8,21],[9.6,6.0,1.4,3.55,17],[-2.,-12.0,7.8,3.07,27]]:
+		for i in int(group[4]):
+			var x:float=group[0]+rng.randf_range(-1.,1.)*group[2]
+			var z:float=group[1]+rng.randf_range(-1.,1.)*group[3]
+			if absf(x-channel(z))<half_channel(z)+.74 and z>-11.1:continue
+			if x>1.18 and x<10.78 and z>-7.82 and z<1.01:continue
+			if x>1. and x<7.71 and z>-6.2:continue
+			var h:=rng.randf_range(3.95,9.9)
+			spruce(Vector3(x,terrain_y(x,z)-.072,z),h,rng.randf_range(.92,1.89)*lerpf(.82,1.10,h/10.),rng.randf())
+	for i in 38:
 		var z:=rng.randf_range(-9.8,11.8)
 		var side:=1. if i%2==0 else -1.
-		var x:=channel(z)+side*(half_channel(z)+rng.randf_range(.47,2.07))
-		if absf(z-1.8)<1.03 or (x>1.35 and x<3.65 and z>1.5):continue
-		fern(Vector3(x,terrain_y(x,z),z),rng.randf_range(.29,.79))
-	for p in [Vector2(3.48,6.7),Vector2(3.18,8.82),Vector2(4.42,7.42),Vector2(-2.65,8.25),Vector2(-3.8,5.7)]:
-		fern(Vector3(p.x,terrain_y(p.x,p.y),p.y),.76)
+		var x:=channel(z)+side*(half_channel(z)+rng.randf_range(.48,2.08))
+		if absf(z-1.8)<1.04 or (x>1.25 and x<3.65 and z>1.5):continue
+		fern(Vector3(x,terrain_y(x,z),z),rng.randf_range(.23,.57))
+
+
+func add_habitat_scan(asset:PackedScene,at:Vector3,size_:float,yaw:float,label_:String,variant:=-1) -> void:
+	var item:Node3D=asset.instantiate()
+	if variant>=0:
+		var pieces:=item.find_children("*","MeshInstance3D",true,false)
+		if not pieces.is_empty():
+			var origin:MeshInstance3D=pieces[variant%pieces.size()]
+			var single:=model(label_,origin.mesh,null,true)
+			single.position=at
+			single.rotation.y=yaw
+			single.scale=Vector3.ONE*size_
+		item.free()
+		return
+	item.name=label_
+	add_child(item)
+	item.position=at
+	item.rotation.y=yaw
+	item.scale=Vector3.ONE*size_
+	for mesh:MeshInstance3D in item.find_children("*","MeshInstance3D",true,false):
+		mesh.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+
+func habitat_details() -> void:
+	const FERN_PATH:="res://forest/wild_fern.glb"
+	var scan:PackedScene=load(FERN_PATH) if ResourceLoader.exists(FERN_PATH) else null
+	var plots:=[Vector2(-2.85,8.34),Vector2(-4.10,7.11),Vector2(-3.15,5.68),Vector2(-4.30,3.36),Vector2(-4.23,-.70),Vector2(-5.45,-2.12),Vector2(-4.82,-5.00),Vector2(3.77,7.92),Vector2(4.73,6.60),Vector2(5.65,5.20),Vector2(6.80,3.55),Vector2(8.20,2.17),Vector2(8.79,.21),Vector2(1.09,-4.78),Vector2(.86,-6.92)]
+	for i in plots.size():
+		var q:Vector2=plots[i]
+		var ground_:=terrain_y(q.x,q.y)
+		if scan:
+			add_habitat_scan(scan,Vector3(q.x,ground_-.047,q.y),rng.randf_range(.58,1.17),rng.randf_range(-PI,PI),"FernScan%d"%i,i)
+		else:
+			fern(Vector3(q.x,ground_,q.y),rng.randf_range(.49,.85))
+	# Frame the route in deliberate banks, not random single blades in the dirt.
+	for q:Vector2 in [Vector2(4.41,8.71),Vector2(4.60,7.29),Vector2(5.37,7.06),Vector2(5.29,6.11),Vector2(6.38,5.39),Vector2(6.89,4.29),Vector2(7.75,3.06),Vector2(8.44,2.34),Vector2(8.74,1.33),Vector2(9.13,.25),Vector2(9.00,-.53),Vector2(-2.96,7.82),Vector2(-3.38,5.44),Vector2(-4.03,4.18)]:
+		var hue:=posmod(floori(q.x*38.+q.y*26.),3)
+		for j in 3:
+			var shift:=q+Vector2(float(j-1)*.165,float((j+1)%3)*.138-.10)
+			woodland_grass(Vector3(shift.x,terrain_y(shift.x,shift.y)-.026,shift.y),.28+float(j)*.10,hue)
+	for i in 141:
+		var z:=rng.randf_range(-9.8,11.6)
+		var x:=rng.randf_range(-9.8,9.65)
+		var by_water:=absf(x-channel(z))-half_channel(z)
+		var path:float=absf(x-trail_axis(z))
+		if by_water<.39 or path<1.2 or (z<-.91 and z>-6.42 and x>3.5 and x<8.9):continue
+		if absf(x-4.15)<.88 and absf(z-3.45)<.91:continue
+		if rng.randf()<.41 and by_water>2.15:continue
+		woodland_grass(Vector3(x,terrain_y(x,z)-.009,z),rng.randf_range(.18,.53),i%3)
+	if hazel:
+		for c in [Vector2(-5.30,5.81),Vector2(-4.30,8.88),Vector2(-6.82,1.35),Vector2(8.42,4.14),Vector2(9.03,.45),Vector2(-4.66,-6.10),Vector2(1.7,-7.82)]:
+			woodland_hazel(Vector3(c.x,terrain_y(c.x,c.y),c.y),rng.randf_range(.54,1.18))
+	for spec in [["fallen_pine.glb",Vector2(-4.64,4.31),.89,.81],["rooted_stump.glb",Vector2(4.98,7.56),.83,.39],["rooted_stump.glb",Vector2(-5.06,-1.70),.75,-1.4]]:
+		var path:String="res://forest/"+str(spec[0])
+		if ResourceLoader.exists(path):
+			var q:Vector2=spec[1]
+			var source:PackedScene=load(path)
+			add_habitat_scan(source,Vector3(q.x,terrain_y(q.x,q.y)-.087,q.y),spec[2],spec[3],"ScannedHabitat")
+
+func woodland_hazel(at:Vector3,size_:float) -> void:
+	for i in 7:
+		var angle:=i*2.399+rng.randf_range(-.26,.25)
+		var direction:=Vector3(cos(angle),0.,sin(angle))
+		var side:=Vector3(-direction.z,0.,direction.x)
+		var stem:=at+direction*size_*.37+Vector3.UP*size_*rng.randf_range(.42,.81)
+		pole(bark,at,stem,size_*.025,.006,5,Color("#8b7961"))
+		for j in 2:
+			var base:=at.lerp(stem,.54+.18*j)
+			var term:=stem+direction*size_*(.42+.19*j)+Vector3.UP*size_*(.16+.12*j)
+			var tilt:=side.rotated(direction,.58 if j%2==0 else -.67)
+			var extent:=tilt*size_*(.29+.06*j)
+			var color:=Color("#b2b67a")*rng.randf_range(.78,1.06)
+			tri(hazel,base-extent,base+extent,term+extent,color,Vector2(0,1),Vector2.ONE,Vector2.RIGHT)
+			tri(hazel,base-extent,term+extent,term-extent,color,Vector2(0,1),Vector2.RIGHT,Vector2.ZERO)
+
+func woodland_grass(at:Vector3,tall:float,variant:int) -> void:
+	var pal:Color=[Color("#5e7141"),Color("#7c7446"),Color("#73804b")][variant]
+	var count:=9 if variant==1 else 13
+	for i in count:
+		var a:=i*2.399+rng.randf_range(-.24,.25)
+		var direction:=Vector3(cos(a),0.,sin(a))
+		var side:=Vector3(-direction.z,0.,direction.x)
+		var f:=rng.randf_range(.47,1.25)
+		var old:=at+direction*rng.randf_range(.032,.145)
+		old.y=terrain_y(old.x,old.z)-.021
+		var how_wide:=tall*rng.randf_range(.031,.058)
+		var end:=old+direction*tall*rng.randf_range(.40,.72)+Vector3.UP*tall*f
+		var bend:=old.lerp(end,.46)+Vector3.UP*tall*.22
+		var edge:=side*how_wide
+		var tint:=pal*lerpf(.71,1.13,f*.63)
+		tri(leaf,old-edge*.67,old+edge*.67,bend+edge,tint)
+		tri(leaf,old-edge*.67,bend+edge,bend-edge,tint*.82)
+		tri(leaf,bend-edge,bend+edge,end,tint*1.04)
 
 func distant_y(x:float,z:float) -> float:
 	var near:=terrain_y(clampf(x,-10.95,11.74),clampf(z,-15.53,12.46))
@@ -657,27 +893,34 @@ func lighting() -> void:
 	dome.ground_horizon_color=dome.sky_horizon_color
 	dome.sun_angle_max=13.
 	sky.sky_material=dome
+	var photo:="res://forest/deep_forest_sky.hdr"
+	if ResourceLoader.exists(photo):
+		var forest_sky:=PanoramaSkyMaterial.new()
+		forest_sky.panorama=load(photo)
+		sky.sky_material=forest_sky
+		view_environment.sky_rotation=Vector3(0.,-1.10,0.)
+		view_environment.background_energy_multiplier=.63
 	sky.radiance_size=Sky.RADIANCE_SIZE_128
 	view_environment.sky=sky
 	view_environment.tonemap_mode=Environment.TONE_MAPPER_AGX
 	view_environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	view_environment.ambient_light_color=Color("#bdc6ad")
-	view_environment.ambient_light_energy=.49
+	view_environment.ambient_light_energy=.58
 	view_environment.reflected_light_source=Environment.REFLECTION_SOURCE_SKY
 	view_environment.fog_enabled=true
-	view_environment.fog_density=.017
-	view_environment.fog_light_color=Color("#adb9a1")
-	view_environment.fog_light_energy=.61
+	view_environment.fog_density=.013
+	view_environment.fog_light_color=Color("#a1b19b")
+	view_environment.fog_light_energy=.55
 	view_environment.fog_sun_scatter=.17
-	view_environment.fog_sky_affect=.20
+	view_environment.fog_sky_affect=.13
 	view_environment.ssao_enabled=true
 	view_environment.ssao_radius=.52
 	view_environment.ssao_intensity=1.09
 	local_sun=DirectionalLight3D.new()
 	local_sun.rotation_degrees=Vector3(-49.,-38.,0.)
-	local_sun.light_color=Color("#ffdbab")
+	local_sun.light_color=Color("#ffe1b6")
 	local_sun.light_energy=1.68
-	local_sun.light_angular_distance=.96
+	local_sun.light_angular_distance=1.20
 	local_sun.shadow_enabled=true
 	local_sun.directional_shadow_max_distance=35.
 	local_sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL

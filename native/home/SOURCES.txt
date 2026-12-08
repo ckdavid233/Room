@@ -69,3 +69,9 @@ https://polyhaven.com/a/forest_ground_04
 
 Creek bank scans: Rock Moss Set 01 by Kless Gyzen (CC0, Poly Haven), repackaged from verified 1K glTF components.
 https://polyhaven.com/a/rock_moss_set_01
+
+
+Poly Haven - Periwinkle Plant https://polyhaven.com/a/periwinkle_plant
+Amal Kumar. CC0 1.0 Universal https://polyhaven.com/license
+Four of the official 2K glTF botanical variants, with the official opacity map
+composited into the color texture. Source file hashes are listed in tools/pack_courtyard_periwinkle.py.

@@ -28,6 +28,7 @@ var props=Props.new()
 var hud=Interface.new()
 var screen_view:=SubViewport.new()
 var terminal=Terminal.new()
+var pulse_range:Node
 var screen:MeshInstance3D
 var lamp_materials:Array=[]
 var mixers:Dictionary={}
@@ -43,6 +44,7 @@ var return_mode:="menu"
 var ready_for_play:=false
 var entered:=false
 var forest_visit=preload("res://forest/forest_visit.gd").new()
+var traversal=preload("res://camera/traversal.gd").new()
 var in_transition:=false
 var action_body:CollisionObject3D
 var action_id:=""
@@ -320,6 +322,7 @@ func setup_camera() -> void:
 	col.position.y=.83
 	col.shape=shape
 	player.add_child(col)
+	traversal.setup(self)
 	add_child(camera)
 	camera.near=.035
 	camera.far=80
@@ -600,6 +603,7 @@ func setup_computer() -> void:
 	m.cull_mode=BaseMaterial3D.CULL_DISABLED
 	screen.material_override=m
 	terminal.night_audit_requested.connect(night_audit.open)
+	terminal.pulse_range_requested.connect(launch_pulse_range)
 	terminal.solved.connect(func():
 		s.terminal_solved=true
 		sfx("confirm")
@@ -722,6 +726,7 @@ func set_mode(value:String) -> void:
 	if linen.grabbed>=0:linen.release(false)
 	var was_photo:=mode=="photo"
 	mode=value
+	if mode!="play":traversal.cancel()
 	monitor_focus.sync_mode(mode)
 	view_motion.reset()
 	finish_resolve.invalidate()
@@ -862,7 +867,20 @@ func _unhandled_input(event:InputEvent) -> void:
 	if mode=="night_audit":
 		night_audit.handle(event)
 		return
+	if mode=="pulse_range" and is_instance_valid(pulse_range):
+		pulse_range.input_event(event)
+		get_viewport().set_input_as_handled()
+		return
+	if forest_visit.notebook_open():
+		forest_visit.control(event)
+		return
 	if in_transition:return
+	if traversal.mantling() and not event is InputEventMouseMotion:
+		if event is InputEventKey and event.pressed and event.physical_keycode==KEY_ESCAPE:traversal.cancel()
+		return
+	if mode=="play" and event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_SPACE or event.keycode==KEY_SPACE):
+		traversal.queue_jump()
+		return
 	if forest_visit.control(event):return
 	if diy_corner.handle_input(event):return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F3:
@@ -1089,13 +1107,14 @@ func update_target() -> void:
 		if home.herbs.holding():prompt=home.herbs.held_hint()
 		if home.radio_repair.holding():prompt=home.radio_repair.held_hint()
 		if props.held==cushion.body:prompt="E  放手    /    F  摆好    /    按住 G 揉松    /    按住左键后松开抛出"
+		if forest_visit.entry_with_held():prompt="林溪小径  ·  E 放下手里的东西，再按 E 出发"
 		return
 	var r:=ray(camera.position,camera.position-camera.global_basis.z*2.5,true)
 	action_body=r.get("collider")
 	action_id=action_body.get_meta("action","") if action_body else ""
 	match action_id:
 		"home_forest_trail":prompt="E   沿小径前往林溪"
-		"forest_exit":prompt="E   原路返回前院"
+		"forest_exit","forest_cabin_door","forest_cabin_book","forest_cabin_lamp":prompt=forest_visit.prompt(action_id)
 		"curtain":prompt="E   开合这幅布帘    /    按住左键沿轨道拖动"
 		"task_lamp":prompt="E   灯开关    /    按住左键拉动灯臂    /    T   布光与测光"
 		"blind_chain":prompt="按住左键牵珠链    /    滚轮调叶片角度"
@@ -1120,9 +1139,11 @@ func update_target() -> void:
 		"computer":prompt="E   使用电脑"
 		"prop":prompt="E   拿起"+str(action_body.name)
 		_:prompt=home.prompt(action_id) if action_id.begins_with("home_") else atelier.prompt(action_id)
+	if action_id.is_empty() and prompt.is_empty():prompt=traversal.hint()
 
 func interact() -> void:
 	update_target()
+	if action_id.is_empty() and traversal.queue_mantle():return
 	if action_id=="home_forest_trail":
 		forest_visit.enter()
 		return
@@ -1206,6 +1227,18 @@ func leave_computer() -> void:
 	camera.transform=pause_pose
 	camera.fov=64
 	set_mode("play")
+
+func launch_pulse_range() -> void:
+	if mode!="computer" or in_transition:return
+	if not is_instance_valid(pulse_range):
+		var module:=ResourceLoader.load("res://range/pulse_range.gd") as Script
+		if not module or not module.can_instantiate():
+			hud.tell("试验场未能加载，电脑与住宅均未改动。")
+			return
+		pulse_range=module.new()
+		add_child(pulse_range)
+		pulse_range.setup(self)
+	pulse_range.enter()
 
 func click_screen(point:Vector2) -> void:
 	var uv:=monitor_uv(point)
@@ -1449,6 +1482,10 @@ func follow_player(delta:float,from_physics:=false) -> void:
 func _physics_process(delta:float) -> void:
 	if not ready_for_play:return
 	if mode in ["play","photo"] and not in_transition:
+		if traversal.advance(delta):
+			follow_player(delta,true)
+			update_target()
+			return
 		update_capsule(delta)
 		var ax:=float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A))
 		var az:=float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W))
@@ -1458,11 +1495,11 @@ func _physics_process(delta:float) -> void:
 		if Input.is_physical_key_pressed(KEY_C) or mode=="photo":speed=.85
 		var current:=Vector2(player.velocity.x,player.velocity.z)
 		var desired:=Vector2(direction.x,direction.z)*speed
-		var acceleration:=15.0 if current.dot(desired)<=0. else 10.5
+		var acceleration:=(15.0 if current.dot(desired)<=0. else 10.5) if player.is_on_floor() else 5.2
 		current=current.move_toward(desired,acceleration*delta)
 		player.velocity.x=current.x
 		player.velocity.z=current.y
-		player.velocity.y=-.36 if player.is_on_floor() else maxf(-12.,player.velocity.y-9.81*delta)
+		player.velocity.y=traversal.jump_y(delta)
 		var before:=player.position
 		player.move_and_slide()
 		if forest_visit.active:forest_visit.after_move()
@@ -1485,10 +1522,15 @@ func _physics_process(delta:float) -> void:
 			elif player.position.z>3.22:step="step_deck_%d"%(foot_index+1)
 			var foot_side:=Vector3.RIGHT.rotated(Vector3.UP,yaw) * (.12 if foot_index%2==0 else -.12)
 			var db:=lerpf(-7.,2.,clampf(current.length()/2.65,0.,1.))
-			sfx(step,player.position+foot_side+Vector3.UP*.06,db)
+			var foot_at:=player.global_position+foot_side
+			var foot_heading:=Vector3.FORWARD.rotated(Vector3.UP,yaw)
+			if not forest_visit.active or not forest_visit.wade.step(foot_at,foot_heading,current.length(),foot_index%2==0):
+				sfx(step,foot_at+Vector3.UP*.06,db)
 		follow_player(delta,true)
 		props.follow(camera,delta)
-		if mode=="play":update_target()
+		if mode=="play":
+			traversal.refresh_hint(delta)
+			update_target()
 	for k in goals:
 		if poses[k]!=goals[k]:
 			var duration:float=1.05 if k=="bed" else .82

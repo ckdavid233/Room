@@ -203,6 +203,9 @@ func held_hint() -> String:
 	if effect!="":return "水正在流动   /   E 放手"
 	if door_in_reach():return "E   用空着的手推开阳台玻璃门"
 	if front_in_reach():return "E   用空着的手推开前院门"
+	if home.garden.habitat.focus(self):
+		if home.garden.habitat.filled():return "鸟浴盆已满 · 退到长椅附近观察"
+		return "F   往鸟浴盆添水" if int(data.water)>0 else "壶空了 · 回厨房水槽按 F 接水"
 	var pot:int=home.garden.focused(self)
 	if pot>=0:return home.garden.held_prompt(pot,int(data.water))
 	match station():
@@ -226,6 +229,17 @@ func use(key:String) -> void:
 func use_held() -> bool:
 	if not holding():return false
 	if effect!="":return true
+	if home.garden.habitat.focus(self):
+		if home.garden.habitat.filled():room.hud.tell("水盆已经满了。")
+		elif int(data.water)<=0:room.hud.tell("壶里没水了，回厨房接一点。")
+		else:
+			data.water=int(data.water)-1
+			home.garden.habitat.fill()
+			start_effect("garden",home.garden.habitat.BASIN+Vector3.UP*.015)
+			refresh()
+			room.save_game()
+			room.hud.tell("把水倒进盆里了。退到长椅附近等一会儿。")
+		return true
 	var garden_pot:int=home.garden.focused(self)
 	if garden_pot>=0:
 		if home.garden.stage(garden_pot)!=1:room.hud.tell("这盆暂不用浇。")

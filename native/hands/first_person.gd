@@ -9,10 +9,23 @@ const FOREARM:=.287
 const UPPER_ARM:=.285
 const UPPER_CUT:=.37
 const GLASS_PAD:=.014
+const SLEEVE_RINGS:=26
+const SLEEVE_SIDES:=16
+const SLEEVE_SCREEN_DIAMETER:=.056
+const CLOTH_CONTACT_PAD:=.006
 var room
 var model:Node3D
 var hand:MeshInstance3D
 var upper:MeshInstance3D
+var fore_sleeve:MeshInstance3D
+var cuffs:Array[MeshInstance3D]=[]
+var linen_side:=0.
+var linen_next_side:=0.
+var flowing_sleeve:MeshInstance3D
+var sleeve_rig:Skeleton3D
+var sleeve_curve:=PackedVector3Array()
+var sleeve_min_depth:=0.0
+var sleeve_screen_width:=0.0
 var pinch_index:=-1
 var hold_index:=-1
 var point_index:=-1
@@ -52,6 +65,8 @@ func setup(game) -> void:
 		part.extra_cull_margin=1.35
 		if part.find_blend_shape_by_name("Pinch")>=0:hand=part
 		if part.name=="UpperSleeve":upper=part
+		if part.name=="ForearmSleeve":fore_sleeve=part
+		if part.name in ["CuffFold","CuffTurnIn"]:cuffs.append(part)
 		# Full path re-samples moving hand pixels and the history cannot keep
 		# up. Use the engine's opaque diffuse viewmodel fill in those tiers.
 		for i in part.mesh.get_surface_count():
@@ -67,6 +82,141 @@ func setup(game) -> void:
 		point_index=hand.find_blend_shape_by_name("Point")
 	hide()
 
+func sleeve_radius(t:float) -> float:
+	var fold:=.005*exp(-pow((t-.049)/.049,2.))
+	return .045+sin(t*PI)*.003+smoothstep(.70,1.,t)*.009+fold
+
+func build_flowing_sleeve() -> void:
+	if not fore_sleeve:return
+	var source:=fore_sleeve.mesh.surface_get_material(0) as StandardMaterial3D
+	if not source:return
+	sleeve_rig=Skeleton3D.new()
+	sleeve_rig.name="ContactSleeveRig"
+	add_child(sleeve_rig)
+	var skin:=Skin.new()
+	var array:=[]; array.resize(Mesh.ARRAY_MAX)
+	var vertices:=PackedVector3Array()
+	var normals:=PackedVector3Array()
+	var colors:=PackedColorArray()
+	var uv:=PackedVector2Array()
+	var indices:=PackedInt32Array()
+	var joints:=PackedInt32Array()
+	var weights:=PackedFloat32Array()
+	sleeve_curve.resize(SLEEVE_RINGS)
+	for ring in SLEEVE_RINGS:
+		var i:=sleeve_rig.add_bone("CuffToShoulder_%02d"%ring)
+		skin.add_bind(i,Transform3D.IDENTITY)
+		var t:=float(ring)/(SLEEVE_RINGS-1)
+		# Match the authored folded cuff, taper the visible elbow, and
+		# widen slightly again only as the material returns to the body.
+		var radius:=sleeve_radius(t)
+		for sector in SLEEVE_SIDES+1:
+			var f:=float(sector)/SLEEVE_SIDES
+			var a:=f*TAU
+			var n:=Vector3(cos(a),sin(a),0.)
+			var fold:=.0017*cos(a*5.+t*18.)*smoothstep(0.,.18,t)
+			vertices.append(n*(radius+fold))
+			normals.append(n)
+			var shade:=(.64+.36*smoothstep(-.6,.95,sin(a+.82)))*(.77+.23*smoothstep(.035,.12,t))
+			colors.append(Color(shade,shade,shade,1.))
+			uv.append(Vector2(f*2.,t*3.))
+			joints.append_array(PackedInt32Array([ring,0,0,0]))
+			weights.append_array(PackedFloat32Array([1.,0.,0.,0.]))
+			if ring==0 or sector==SLEEVE_SIDES:continue
+			var j:=ring*(SLEEVE_SIDES+1)+sector
+			var prior:=j-SLEEVE_SIDES-1
+			indices.append_array(PackedInt32Array([prior,j,prior+1,j,j+1,prior+1]))
+	array[Mesh.ARRAY_VERTEX]=vertices
+	array[Mesh.ARRAY_NORMAL]=normals
+	array[Mesh.ARRAY_COLOR]=colors
+	array[Mesh.ARRAY_TEX_UV]=uv
+	array[Mesh.ARRAY_BONES]=joints
+	array[Mesh.ARRAY_WEIGHTS]=weights
+	array[Mesh.ARRAY_INDEX]=indices
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,array)
+	var jacket:=source.duplicate() as StandardMaterial3D
+	jacket.vertex_color_use_as_albedo=true
+	jacket.cull_mode=BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(0,jacket)
+	flowing_sleeve=MeshInstance3D.new()
+	flowing_sleeve.name="SeamlessContactSleeve"
+	flowing_sleeve.mesh=mesh
+	flowing_sleeve.skin=skin
+	flowing_sleeve.layers=1<<7
+	flowing_sleeve.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flowing_sleeve.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+	flowing_sleeve.custom_aabb=AABB(Vector3(-1.,-1.,-1.),Vector3(2.,2.,2.))
+	add_child(flowing_sleeve)
+	flowing_sleeve.skeleton=flowing_sleeve.get_path_to(sleeve_rig)
+	flowing_sleeve.hide()
+	var fill:=jacket.duplicate() as StandardMaterial3D
+	fill.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	fill.normal_enabled=false
+	materials.append([flowing_sleeve,0,fill,jacket.albedo_color])
+	if stable_hand:
+		flowing_sleeve.set_surface_override_material(0,fill)
+		last_fill=Vector4.ZERO
+
+func fit_flowing_sleeve(draw:bool,arm_axis:Vector3) -> void:
+	if not flowing_sleeve:return
+	flowing_sleeve.visible=draw
+	upper.visible=not draw
+	fore_sleeve.visible=not draw
+	for cuff_mesh in cuffs:cuff_mesh.visible=not draw
+	if not draw:return
+	var cam:Camera3D=room.camera
+	var back:=global_basis*arm_axis
+	var cuff:=global_position+back*.133
+	# The authored forearm skin ends .198 m behind the wrist. Follow that
+	# straight axis until .203 m with a complete inward-facing cuff.
+	var cuff_end:=global_position+back*.203
+	var pivot:=cuff_end+back*.069
+	var sign_:=1. if not left else -1.
+	var cuff_view:=cam.to_local(cuff_end)
+	var shoulder_height:=clampf(cuff_view.y-.046,-.215,.20)
+	var safe_shoulder:=cam.to_global(Vector3(sign_*.51,shoulder_height,-.43))
+	var soft_elbow:=pivot.lerp(safe_shoulder,.59)-cam.global_basis.y*.011
+	# The authored cuff tangent is kept; only the routing beyond the first
+	# cuff rings bends. A single continuous curve cannot pivot like rigid L.
+	var previous:=Vector3.ZERO
+	sleeve_min_depth=INF
+	sleeve_screen_width=0.0
+	for i in SLEEVE_RINGS:
+		var t:=float(i)/(SLEEVE_RINGS-1)
+		var bend:=clampf((t-.28)/.72,0.,1.)
+		var u:=1.-bend
+		var p:=cuff.lerp(cuff_end,t/.28) if t<.28 else u*u*u*cuff_end+3.*u*u*bend*pivot+3.*u*bend*bend*soft_elbow+bend*bend*bend*safe_shoulder
+		var in_view:=cam.to_local(p)
+		# Stay out of the first-person near plane; the cuff remains attached
+		# even if a very close grasp brings the sleeve start forward.
+		var camera_guard:=smoothstep(.29,.58,t)
+		in_view.z=minf(in_view.z,lerpf(-.13,-.35,camera_guard))
+		p=cam.to_global(in_view)
+		sleeve_min_depth=minf(sleeve_min_depth,-in_view.z)
+		sleeve_curve[i]=to_local(p)
+	for i in SLEEVE_RINGS:
+		var tangent:=(sleeve_curve[mini(i+1,SLEEVE_RINGS-1)]-sleeve_curve[maxi(0,i-1)]).normalized()
+		var axis_x:=Vector3.RIGHT if i==0 else previous
+		axis_x=(axis_x-tangent*axis_x.dot(tangent)).normalized()
+		if axis_x.is_zero_approx():axis_x=tangent.cross(Vector3.UP).normalized()
+		if axis_x.is_zero_approx():axis_x=Vector3.RIGHT
+		var axis_y:=tangent.cross(axis_x).normalized()
+		previous=axis_x
+		var t:=float(i)/(SLEEVE_RINGS-1)
+		var depth:float=-cam.to_local(to_global(sleeve_curve[i])).z
+		var radius:=sleeve_radius(t)
+		var projection:=maxf(.055,depth*tan(deg_to_rad(cam.fov*.5)))
+		# Camera-only fit: leave the first ring full-sized at the folded cuff.
+		# After the cuff, measured projected diameter stays visually human
+		# even if the full-length world arm would almost touch the lens.
+		var narrow:=minf(1.,projection*SLEEVE_SCREEN_DIAMETER/(radius+.002))
+		var fit:=lerpf(1.,narrow,smoothstep(.29,.54,t))
+		sleeve_screen_width=maxf(sleeve_screen_width,fit*(radius+.002)/projection if t>=.54 else 0.)
+		sleeve_rig.set_bone_pose_scale(i,Vector3(fit,fit,1.))
+		sleeve_rig.set_bone_pose_position(i,sleeve_curve[i])
+		sleeve_rig.set_bone_pose_rotation(i,Basis(axis_x,axis_y,tangent).get_rotation_quaternion())
+
 func refresh_materials() -> void:
 	var use_fill:bool=room.quality_in_use>=2
 	if use_fill!=stable_hand:
@@ -79,7 +229,9 @@ func refresh_materials() -> void:
 	if fill.distance_squared_to(last_fill)<.00008:return
 	var tone:=Color.WHITE.lerp(ambient,.25) * lerpf(.53,.86,smoothstep(.12,.76,luma))
 	tone.a=1.
-	for entry in materials:entry[2].albedo_color=entry[3]*tone
+	for entry in materials:
+		var garment:=1.46 if entry[0]==flowing_sleeve else 1.0
+		entry[2].albedo_color=Color(tone.r*garment,tone.g*garment,tone.b*garment,1.)*entry[3]
 	last_fill=fill
 
 func elbow_for(shoulder:Vector3,wrist:Vector3,side:float) -> Vector3:
@@ -144,6 +296,26 @@ func _process(delta:float) -> void:
 	var carton_up:=Vector3.UP
 	var carry_grip:=false
 	var side:float=-1. if at_kettle else 1.
+	if on_linen:
+		var linen=room.linen
+		var at:Vector3=room.camera.to_local(linen.rig.to_global(linen.points[linen.grabbed]))
+		var azimuth:=at.x/maxf(.16,-at.z)
+		if linen_side==0.:linen_side=-1. if azimuth<-.035 else 1.
+		if linen_next_side==0.:
+			if linen_side>0. and azimuth<-.055:linen_next_side=-1.
+			elif linen_side<0. and azimuth>.12:linen_next_side=1.
+		# Retract before exchanging sides. The gap in trigger angles keeps
+		# the selected hand stable while the contact crosses screen centre.
+		if linen_next_side!=0. and fade<.095:
+			linen_side=linen_next_side
+			linen_next_side=0.
+			engaged=false
+		side=linen_side
+	elif linen_side!=0. and engaged and not room.props.held and room.mode=="play":
+		side=linen_side
+	else:
+		linen_side=0.
+		linen_next_side=0.
 	left=side<0.
 	model.scale=Vector3(side,1,1)
 	var arm_axis:=Vector3(ARM.x*side,ARM.y,ARM.z).normalized()
@@ -198,7 +370,7 @@ func _process(delta:float) -> void:
 		# A sharply creased coarse cell is not a reliable full-face normal.
 		# Let it tilt the wrist a little without letting the elbow go under.
 		cloth_normal=Vector3.UP.lerp(fold_normal,.30).normalized()
-		target=cloth_contact+cloth_normal*.024
+		target=cloth_contact+cloth_normal*CLOTH_CONTACT_PAD
 		aiming=target.distance_to(room.camera.global_position)<1.14
 		pin=1.
 	elif room.props.held or holds_tea:
@@ -231,6 +403,7 @@ func _process(delta:float) -> void:
 	contact_distance=shoulder.distance_to(target)
 	if aiming and contact_distance>reach_limit:
 		aiming=false
+	if on_linen and linen_next_side!=0.:aiming=false
 	var desired:=1. if aiming else 0.
 	fade=move_toward(fade,desired,delta*(14.5 if aiming else 10.))
 	if fade<.001:
@@ -240,6 +413,7 @@ func _process(delta:float) -> void:
 		grip_kind=""
 		return
 	active_contact=aiming
+	if on_linen and not flowing_sleeve:build_flowing_sleeve()
 	refresh_materials()
 	show()
 	if aiming:
@@ -316,6 +490,9 @@ func _process(delta:float) -> void:
 			girth=lerpf(.61,.84,smoothstep(.18,.48,elbow_depth))
 		var sleeve:=local_axis.inverse()*Basis.from_scale(Vector3(girth,girth,cut))*local_axis
 		upper.global_transform=Transform3D(contact_basis(arm_span,room.camera.global_basis.y,arm_axis)*sleeve,joint)
+	# Keep the continuous sleeve until the releasing hand has retracted.
+	var soft_release:=not aiming and is_instance_valid(flowing_sleeve) and flowing_sleeve.visible
+	fit_flowing_sleeve(on_linen or soft_release,arm_axis)
 	cloth_wrist_clearance=cloth_normal.dot(global_position-cloth_contact) if on_linen else 0.
 	cloth_elbow_clearance=cloth_normal.dot(joint-cloth_contact) if on_linen else 0.
 	mirror_clearance=0.

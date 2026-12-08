@@ -70,6 +70,18 @@ func run(game) -> void:
 		get_tree().quit(0 if failed.is_empty() else 1)
 		return
 	var args:=OS.get_cmdline_user_args()
+	if args.has("--creek-wade-check"):
+		await preload("res://forest/creek_wade_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--pulse-range-check"):
+		var suite:=load("res://range/pulse_range_checks.gd") as Script
+		if not suite or not suite.can_instantiate():check(false,"could not load the 3D range fixture")
+		else:await suite.new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
 	if args.has("--furniture-contact-check"):
 		await preload("res://home/furniture_contact_checks.gd").new().run(self,room)
 		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
@@ -103,6 +115,18 @@ func run(game) -> void:
 			check(false,"could not load "+entry+" test")
 		else:
 			await suite.new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--forest-benchmark"):
+		var perf_fixture:Script=load("res://forest/forest_benchmark.gd")
+		if perf_fixture and perf_fixture.can_instantiate():await perf_fixture.new().run(self,room)
+		else:check(false,"forest benchmark module loads")
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--traversal-check"):
+		await load("res://camera/traversal_checks.gd").new().run(self,room)
 		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
 		get_tree().quit(0 if failed.is_empty() else 1)
 		return

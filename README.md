@@ -4,9 +4,9 @@
 
 ## 从 main 拉取并运行（Windows x64）
 
-**直接游玩：** 到 [v1.6.0 Windows 正式版](https://github.com/ckdavid233/Room/releases/tag/v1.6.0) 下载 `Afterlight-1.6.0-Windows-x64.zip`，完整解压后双击 `Afterlight.exe`。无需安装编辑器。不要误下载 GitHub 自动生成的 Source code 包。
+**旧版直接下载：** 到 [v1.6.0 Windows 正式版](https://github.com/ckdavid233/Room/releases/tag/v1.6.0) 下载 `Afterlight-1.6.0-Windows-x64.zip`，完整解压后双击 `Afterlight.exe`。无需安装编辑器。不要误下载 GitHub 自动生成的 Source code 包。
 
-`main` 是源代码；想编辑或自己构建时按下文操作。
+旧版安装包不包含下文的林溪、涉水或极光校准场更新。要运行当前提交或编辑工程，请用下面的命令从 main 构建。
 
 **准备：** Git、[Python 3.11+](https://www.python.org/downloads/windows/)、[PowerShell 7 (`pwsh`)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)、可用的 `curl.exe`，以及支持 AVX2 等指令的 x64 CPU 和支持 Vulkan 1.2 的显卡驱动。光追显卡不是必需的，无法使用光追时会退回 Forward+ 光栅。[引擎要求与下载](https://github.com/vorvek/Faster-Godot/releases/tag/faster-godot-4.6.4)。首次取引擎和导出模板需要访问 GitHub。
 
@@ -32,6 +32,16 @@ pwsh -NoProfile -File tools/build.ps1 -Compact
 从已提交源码复现：`pwsh -NoProfile -File tools/build.ps1 -Compact -RequireCommitted`。该参数会拒绝有未提交源码的构建。仓库仅提交游戏源码、运行需要的资产和许可；安装包、外部草稿和本机存档不进入 Git。
 
 ## 近期画面打磨（按提交追踪）
+
+### 林溪值守屋、涉水与前院观察
+
+- 前院门外沿石路走到邮筒与花圃之间，对准带「林溪小径」标牌的石灯按 E。先空出手；准星对准灯头或石座均可。沿岸去值守屋，可推门进入、翻巡溪簿、开关桌灯；返回石灯按 E 或 Esc 回前院。
+- 空格可跳，不能二段跳。林溪有真实可攀的低岩，站近后按 E 可上去；通道或落脚点被挡住就不能硬穿。浅滩是实际涉水路线：水花和波纹按脚步触发，裤脚湿线随涉水深度变化，出水后的鞋印只留在地面并逐渐淡去。
+- 前院花圃保留原有播种、浇水与插瓶，加入实物鸟浴盆和观察牌。用浇水壶对准水盆按 F，退向长椅等鸟落下，看到它饮水时按 E 记录。
+- 从卧室电脑工作台按 B，或点击「极光校准场」，进入独立的三维工业大厅。用虚构光脉冲装置击中移动校准盘；一轮 45 秒，Esc 回电脑，不写住宅存档。
+
+**实现与对照。** 环境指路参考 Sucker Punch 的 [区分主构图与程序化植被](https://blog.playstation.com/2020/07/09/crafting-the-world-of-tsushima/) 和 [用风与动物反馈引导探索](https://blog.playstation.com/?p=345372)。溪水实际复用了 [Waterways](https://github.com/Arnklit/Waterways) 的 MIT 双相流动采样（见 `Licenses/Waterways.txt`），不安装其旧版编辑器插件。庭院蔓长春花为 [Poly Haven 的 CC0 模型](https://polyhaven.com/a/periwinkle_plant)。
+`tools/forest_benchmark.ps1 -Quality 3 -FixedScale .65 -RenderSize 1920x1080` 测量同一条实际步行路线；使用相同机器、设置和画面尺寸比较 CPU/GPU 时间、P50/P95 和三角形，不用降画质或换相机角度掩盖差异。
 
 ### 夜间校验：缺失的一小节
 

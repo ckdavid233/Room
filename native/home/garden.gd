@@ -29,6 +29,7 @@ var plant_tweens:Array[Tween]=[null,null,null]
 var rain_seconds:=[0.,0.,0.]
 var static_groups:Dictionary={}
 var phase_time:=0.
+var habitat=preload("res://home/garden_habitat.gd").new()
 
 func setup(h) -> void:
 	home=h
@@ -57,6 +58,9 @@ func setup(h) -> void:
 	build()
 	for i in 3:refresh(i)
 	refresh_vase()
+	add_child(habitat)
+	habitat.setup(self)
+	habitat.append_border()
 
 func safe_int(value:Variant,lo:int,hi:int,base:int) -> int:
 	return clampi(int(value),lo,hi) if value is int else base
@@ -288,8 +292,9 @@ func wet(i:int) -> bool:
 
 func _process(dt:float) -> void:
 	if not room or not room.ready_for_play or room.mode not in ["play","home_sofa"]:return
+	habitat.tick(dt)
 	phase_time=fmod(phase_time+dt,TAU*20.)
-	if room.player.position.x>14.:
+	if room.player.position.x>14. and room.player.position.x<19.6 and not room.forest_visit.active:
 		var wind:float=lerpf(.019,.065,clampf(room.air.rainfall,0.,1.))
 		for i in 3:
 			if not flowers[i].visible:continue
@@ -321,6 +326,7 @@ func _process(dt:float) -> void:
 
 func prompt(key:String) -> String:
 	var suffix:=key.trim_prefix(PREFIX)
+	if suffix in ["basin","watch"]:return habitat.hint(suffix)
 	if suffix=="sign":return "E   查看花圃木牌"
 	if suffix=="vase":return "E   查看庭院花瓶"
 	var i:=int(suffix.right(1))
@@ -337,6 +343,9 @@ func held_prompt(i:int,fill:int) -> String:
 
 func use(key:String,alternate:bool) -> void:
 	var suffix:=key.trim_prefix(PREFIX)
+	if suffix in ["basin","watch"]:
+		if not alternate:habitat.interact(suffix)
+		return
 	if suffix=="sign":
 		if not alternate:room.hud.tell("R 选种，E 播种。拿屋里的搪瓷壶接水，或等雨；开花后按 E 剪一枝插瓶。")
 		return
