@@ -12,6 +12,9 @@ const ENAMEL_NORMAL=preload("res://home/enamel-normal.png")
 const BRUSH_NORMAL=preload("res://home/brushed-normal.png")
 const CONTACT=preload("res://home/contact-shadows.png")
 var materials:Dictionary={}
+var kitchen_finishes:Dictionary={}
+var kitchen_overrides:=0
+const ROOM_MATERIALS=preload("res://interior_finish.gd")
 func setup(model:Node3D) -> void:
 	for piece:MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
 		for i in piece.mesh.get_surface_count():
@@ -118,3 +121,61 @@ func setup(model:Node3D) -> void:
 					m.ao_texture=CONTACT
 					m.ao_light_affect=.68
 			piece.set_surface_override_material(i,materials[key])
+	if not ROOM_MATERIALS.material_baseline():refine_kitchen(model)
+
+func refine_kitchen(model:Node3D) -> void:
+	# Countertops, backsplash and flooring are the only receivers. Do not
+	# edit the shared material library used by other rooms and moving parts.
+	var permitted:Dictionary={
+		"HouseShell":["Terrazzo"],
+		"KitchenIsland":["Marble","Walnut","QuarterOak"],
+		"KitchenJoinery":["Marble","Walnut","Brushed"],
+		"WallCabinets":["Walnut","QuarterOak","Brushed"],
+		"KitchenTile":["Bone","Glaze0","Glaze1","Glaze2","Glaze3","Glaze4"],
+	}
+	for node_name: String in permitted:
+		var piece:=model.find_child(node_name,true,false) as MeshInstance3D
+		if not piece or not piece.mesh:continue
+		for i in piece.mesh.get_surface_count():
+			var old:=piece.get_active_material(i) as StandardMaterial3D
+			if not old or old.resource_name not in permitted[node_name]:continue
+			var key:=old.resource_name
+			if not kitchen_finishes.has(key):
+				var m:=old.duplicate() as StandardMaterial3D
+				m.resource_name="Kitchen | "+key
+				match key:
+					"Terrazzo":
+						# Fine aggregate remains visible without sparkling pits.
+						m.roughness=.99
+						m.metallic_specular=.17
+						m.normal_scale=.16
+						m.ao_light_affect=.79
+					"Marble":
+						# The existing honed mineral scan is a rough dielectric.
+						m.roughness_texture=null
+						m.roughness=.66
+						m.clearcoat=.016
+						m.clearcoat_roughness=.60
+						m.metallic=0.
+						m.metallic_specular=.24
+						m.normal_scale=.13
+					"Walnut","QuarterOak":
+						m.roughness=.99
+						m.normal_scale=.21
+						m.metallic_specular=.19
+					"Brushed":
+						m.roughness=.47
+						m.anisotropy=.40
+						m.normal_scale=.20
+					"Bone":
+						m.roughness=.83
+						m.metallic_specular=.13
+					_:
+						# Individual glaze colors still vary; the specular lobes
+						# are broader and dimmer, exposing the recessed joints.
+						m.roughness+=.13
+						m.normal_scale=.25
+						m.metallic_specular=.26
+				kitchen_finishes[key]=m
+			piece.set_surface_override_material(i,kitchen_finishes[key])
+			kitchen_overrides+=1

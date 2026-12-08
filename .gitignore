@@ -7,5 +7,7 @@ __pycache__/
 *.blend[0-9]*
 dist/
 Windows/*.exe
+/Windows/BUILD.json
+/native/build_revision.json
 /artwork/Home07.blend
 /artwork/Room07.blend

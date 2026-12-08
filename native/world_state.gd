@@ -11,9 +11,9 @@ const HINTS := ["清晨铺好床，让枕边进入画面。", "午后放下百�
 
 var data := {
 	"hour": 1, "day": 1, "made": false, "lamp": false, "blinds": false,
-	"chair": false, "vinyl": false, "quality": 1, "sound": true, "sensitivity": 1,
+	"chair": false, "vinyl": false, "quality": 0, "sound": true, "sensitivity": 1,
 	"stamps": [], "prints": {}, "props": {}, "pose": [], "terminal_solved": false, "archive": {}, "cloth":[], "linen_alignment":0,
-	"weather":0,"forecast":0,"vent":false,"record_side":0,"hand":true,"temporal":true,"head_motion":2,"mirror_detail":1,"shade":{},"silver":{},"bird":{},
+	"weather":0,"forecast":0,"vent":false,"record_side":0,"hand":true,"temporal":true,"head_motion":2,"mirror_detail":1,"water_splash":true,"rocketbox_avatar":false,"shade":{},"silver":{},"bird":{},
 	"recorder":false,"takes":[],"score_file":"","tea":{},"camera_profile":{},"shots":{},"harbour":{},"drapes":[0.,0.],"deck":{},"optics":{},"post":{},"task_light":{},"chronometer":{},"boatyard":{},"home":{},"ritual":{}
 }
 var config := ConfigFile.new()

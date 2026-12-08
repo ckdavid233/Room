@@ -39,6 +39,7 @@ func setup(term,game) -> void:
 	if source.get("post") is Dictionary:data.post=source.post.duplicate()
 	data.departures=maxi(0,int(source.get("departures",0)))
 	data.bridge=bool(source.get("bridge",false))
+	data.lamp=bool(source.get("lamp",true))
 	room.s.harbour=data
 	room.add_child(motor)
 	motor.position=Vector3(1.80,1.14,-2.38)
@@ -63,6 +64,7 @@ func ensure_scene() -> void:
 	view.add_child(scene)
 	nav.reset(selected)
 	scene.aboard=data.bridge
+	scene.lamp_on=data.lamp
 	scene.setup(view,nav)
 	if int(room.boatyard.state.fitted)==6:scene.fit_launch(room.boatyard.state.paint)
 
@@ -146,6 +148,14 @@ func key(code:int) -> void:
 			KEY_DOWN,KEY_S:nav.adjust(-1)
 			KEY_SPACE:nav.dock()
 			KEY_M:chart=not chart
+			KEY_L:
+				if scene.aboard and not chart:
+					scene.lamp_on=not scene.lamp_on
+					data.lamp=scene.lamp_on
+					scene.update(0.,false,true)
+					view.render_target_update_mode=SubViewport.UPDATE_ONCE
+					room.sfx("switch",motor.position,-18.)
+					save()
 			KEY_K:help=not help
 			KEY_H:
 				if sound_cool<=0.:
@@ -302,7 +312,7 @@ func draw() -> void:
 	abtn(Rect2(380,502,66,42),"右舵")
 	label("A / D   操舵",309,564,13,FOAM)
 	label("距泊位   %.1f m"%nav.closest,475,527,19,PALE)
-	label("C 驾驶台　H 鸣笛　K 操作",475,555,14,FOAM)
+	label(("L 仪表灯" + ("亮" if scene.lamp_on else "灭") + "　Q/E 瞭望　K 操作") if on_bridge else "C 驾驶台　H 鸣笛　K 操作",475,555,14,FOAM)
 	abtn(Rect2(720,502,110,42),"系缆",nav.closest<2.08)
 	abtn(Rect2(846,502,123,42),"海图  M",chart)
 	if help:
@@ -310,4 +320,4 @@ func draw() -> void:
 		label("甲板手册",187,222,27,PALE,terminal.serif)
 		label("W / S 增减车钟，A / D 掌舵。海图 M 可看全部泊位。",189,263,20,FOAM)
 		label("靠近金色环时收油，船身沿码头摆正，再按空格系缆。",189,299,20,FOAM)
-		label("C 登上驾驶台，Q / E 左右瞭望。按住空格减速。",189,335,18,FOAM)
+		label("C 登上驾驶台，Q / E 瞭望，L 开关仪表灯。双灯标出目标泊位。",189,335,17,FOAM)

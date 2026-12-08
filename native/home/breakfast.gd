@@ -77,6 +77,7 @@ func use(key:String) -> void:
 					home.flip_pan()
 				else:
 					d.result=doneness();d.stage="served";d.heat=0
+					home.household.dock(home.household.P)
 					home.room.sfx("ceramic",Vector3(6.03,.96,-3.15),-12)
 					notify("%s煎蛋已盛在岛台的瓷盘里，炉火已关。"%d.result)
 			else:cycle_heat()
@@ -105,13 +106,15 @@ func cycle_heat() -> void:
 	home.room.save_game()
 func refresh() -> void:
 	var d:Dictionary=home.d
+	# Once prep is over a foreground board trigger must not eclipse the dish.
+	home.breakfast_board_hit.collision_layer=1 if d.stage in ["empty","raw","prepped"] else 0
 	home.item("CounterEgg").visible=d.stage=="raw"
 	home.item("MixingBowl").visible=d.stage=="prepped"
 	home.item("PanEgg").visible=d.stage=="frying"
 	home.item("ServedEgg").visible=d.stage=="served"
 	home.item("HobIndicator").visible=d.heat>0
 	home.item("RunningWater").visible=false
-	water_fx.set_running(bool(d.tap),d.stage=="sink")
+	water_fx.set_running(bool(d.tap),d.stage=="sink",home.room.simulated_plate_spray())
 	var lit:StandardMaterial3D=home.finishes.materials.get("LitHob")
 	if lit:
 		lit.emission=Color("#ff6237")

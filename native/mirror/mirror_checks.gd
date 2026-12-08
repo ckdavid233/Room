@@ -53,6 +53,8 @@ func chart(t,room,mirror) -> void:
 	await t.settle(10)
 
 func run(t,room) -> void:
+	room.s.quality=1
+	room.configure_quality()
 	room.start_play()
 	var m=room.mirror
 	await t.face(Vector3(1.98,.02,1.45),m.center())
@@ -81,7 +83,14 @@ func run(t,room) -> void:
 	key(room,KEY_E)
 	await t.settle(18)
 	t.check(room.mode=="mirror","E approaches the mirror surface")
-	t.check(actor.groom and actor.groom.visible,"fitted strand groom is enabled in the close reflection")
+	await room.get_tree().create_timer(.32).timeout
+	var camera_local:Vector3=m.to_local(room.camera.global_position)
+	t.check(absf(camera_local.x)<.145 and absf(camera_local.z-.61)<.035,"close view steps toward the glass centre while keeping physical distance")
+	t.check(m.resident_bounce and m.resident_bounce.visible and m.resident_bounce.light_cull_mask==actor.LAYER,"indirect fill uses the private mirror scenario and affects only the resident")
+	if actor.rocketbox_shell:
+		t.check(actor.rocketbox_shell.visible and actor.rocketbox_blinks.size()==2,"imported skinned shell and both authored blink morphs are present")
+	else:
+		t.check(actor.groom and actor.groom.visible,"fitted strand groom is enabled in the close reflection")
 	t.check(actor.ids.has("eye_R") and actor.ids.has("orbicularis03_R"),"eyes and eyelids have independent weights and bones")
 	await room.get_tree().create_timer(.35).timeout
 	t.check(actor.gaze_error_degrees("R")<3.0 and actor.gaze_error_degrees("L")<3.0,"both eyes converge on the same close optical point")
@@ -114,9 +123,19 @@ func run(t,room) -> void:
 	await t.settle(6)
 	t.check(room.hands.grip_kind=="point" and room.hands.contact_error<.030,"first-person fingertip follows the same contact that wipes the glass")
 	t.check(actor.ids.has("finger2-3_R"),"reflecting resident has articulated fingers")
+	if actor.rocketbox_shell:
+		var side:="L" if room.hands.left else "R"
+		var wr:Transform3D=actor.skeleton.get_bone_global_pose(actor.ids["wrist_"+side])
+		var gap:float=actor.skeleton.to_global(wr.origin).distance_to(room.hands.world_wrist.origin)
+		print("QA ROCKETBOX wrist gap m=",gap)
+		t.check(gap<.085,"imported reflected wrist reaches within 8.5 cm of the established first-person writing wrist")
+	var writing_point:Vector3=m.finger
+	t.check(actor.glance_weight>.65 and actor.mirror_focus_target().distance_to(writing_point)<.19,"resident tracks the drawing fingertip rather than staring ahead")
 	await t.shot("38-writing-on-glass")
 	press.pressed=false
 	room._unhandled_input(press)
+	await room.get_tree().create_timer(.38).timeout
+	t.check(actor.glance_weight<.12 and actor.gaze_error_degrees("R")<4.5,"eyes relax back to the natural optical point after release")
 	key(room,KEY_G)
 	t.check(m.mist==0. and m.wipe.get_pixel(152,99).r<.01,"cloth clears the remaining moisture")
 	key(room,KEY_E)
@@ -125,3 +144,54 @@ func run(t,room) -> void:
 	var previous:int=m.update_count
 	await t.settle(12)
 	t.check(not m.visible_to_eye and previous==m.update_count and m.gate.render_target_update_mode==SubViewport.UPDATE_DISABLED,"turning away stops mirror redraws")
+
+	await washroom(t,room,m)
+
+func washroom(t,room,m) -> void:
+	var original_gate:SubViewport=m.gate
+	room.clockwork.set_minute(21.*60.+53.)
+	room.s.lamp=false
+	room.hud.notice=""
+	room.home.d.circuits.Vanity=3
+	await t.face(Vector3(1.92,.008,-3.85),Vector3(1.91,1.59,-3.01))
+	await room.get_tree().create_timer(.84).timeout
+	await t.settle(16)
+	t.check(m.vanity_active and m.vanity.visible and not m.surface.visible and m.gate==original_gate,"21:53 bathroom cabinet uses the single planar mirror viewport")
+	t.check(room.home.lighting.level.Vanity>2.8 and m.resident.visible and m.resident_bounce.visible,"vanity practical lights the resident after dark")
+	t.check(room.mirror.resident.gaze_error_degrees("R")<5. and room.mirror.resident.gaze_error_degrees("L")<5.,"both eyes focus through the actual washroom optical plane")
+	await t.shot("39-bathroom-mirror-2153")
+	await t.measure_frames("visible_bathroom_mirror")
+	var feed:Image=m.gate.get_texture().get_image()
+	feed.save_jpg(t.target_dir.path_join("39-bathroom-mirror-2153-detail.jpg"),.94)
+	var test:=MeshInstance3D.new()
+	var marker:=SphereMesh.new()
+	marker.radius=.055
+	marker.height=.11
+	test.mesh=marker
+	var dye:=StandardMaterial3D.new()
+	dye.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	dye.albedo_color=Color("#ff00dd")
+	test.material_override=dye
+	test.layers=m.resident.LAYER
+	room.add_child(test)
+	test.global_position=Vector3(2.19,1.73,-4.19)
+	await t.settle(14)
+	var c:Vector3=m.VANITY_CENTER
+	var veye:Vector3=m.reflected.global_position
+	var crosspoint:=veye.lerp(test.global_position,(c.z-veye.z)/(test.global_position.z-veye.z))
+	var uv:Vector2=room.camera.unproject_position(crosspoint)/room.get_viewport().get_visible_rect().size
+	await RenderingServer.frame_post_draw
+	t.check(magenta(room.get_viewport().get_texture().get_image(),uv,12),"bathroom mirror includes correctly placed in-world reflected objects, not a dark material or painted picture")
+	test.queue_free()
+	room.clockwork.set_minute(15.*60.+35.)
+	room.home.d.circuits.Vanity=0
+	await room.get_tree().create_timer(.84).timeout
+	await t.settle(12)
+	t.check(m.vanity_active and m.vanity.visible and room.home.lighting.level.Vanity<.2,"bathroom mirror still draws with daytime light and the fixture switched off")
+	await t.shot("40-bathroom-mirror-day")
+	await t.face(Vector3(1.92,.008,-3.85),Vector3(1.91,1.59,-5.16))
+	await t.settle(15)
+	t.check(not m.visible_to_eye and m.gate.render_target_update_mode==SubViewport.UPDATE_DISABLED,"turning away from the bathroom cabinet stops reflection draws")
+	await t.face(Vector3(1.98,.02,1.45),m.center())
+	await t.settle(18)
+	t.check(m.gate==original_gate and m.surface.visible and not m.vanity.visible and not m.previous_vanity,"returning to the bedroom switches the same viewport back to the arched glass")

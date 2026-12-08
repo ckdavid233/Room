@@ -1,0 +1,17 @@
+Poly Haven – Forest Ground 04
+https://polyhaven.com/a/forest_ground_04
+Rob Tuytel (photography, processing); Rico Cilliers (minor adjustment).
+CC0 1.0 Universal https://polyhaven.com/license
+Only its 1K diffuse and OpenGL normal maps are included. The forest terrain, vegetation,
+cabin, water, moss blending, and atmosphere are created in the Room project.
+
+Poly Haven – Pine Tree 01 https://polyhaven.com/a/pine_tree_01
+Rico Cilliers (modeling); Rob Tuytel (photography). CC0 1.0 Universal.
+1K bark diffuse and two cropped twig silhouettes repacked from diffuse + alpha; no tree meshes downloaded.
+
+Poly Haven – Weathered Planks https://polyhaven.com/a/weathered_planks
+Dimitrios Savva (photography); Dario Barresi (processing). CC0 1.0 Universal.
+1K diffuse and OpenGL normal maps, WebP encoded.
+
+Poly Haven – Rock Moss Set 01 https://polyhaven.com/a/rock_moss_set_01
+Kless Gyzen. CC0 1.0 Universal. Selected rocks from official 1K glTF.

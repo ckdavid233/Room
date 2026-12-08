@@ -2,8 +2,12 @@ param(
     [string]$Executable,
     [switch]$Source,
     [switch]$LegacyFilm,
+    [switch]$SphWater,
+    [switch]$RocketboxResident,
+    [switch]$WindProof,
+    [switch]$BotanicProof,
     [ValidateRange(0.25,1.0)][double]$FixedScale,
-    [ValidateSet('all','life','fridge','herb','radio','paper','grinder','embodiment','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
+    [ValidateSet('all','life','fridge','herb','radio','arcade','outdoors','courtyard','forest','lounge','interior_materials','garden','wildlife','cipher','record_transmission','water','paper','grinder','embodiment','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -25,6 +29,19 @@ if ($Suite -eq 'fridge') { $options += '--fridge-check' }
 if ($Suite -eq 'paper') { $options += '--paper-check' }
 if ($Suite -eq 'herb') { $options += '--herb-check' }
 if ($Suite -eq 'radio') { $options += '--radio-check' }
+if ($Suite -eq 'arcade') { $options += '--arcade-check' }
+if ($Suite -eq 'outdoors') { $options += '--outdoors-check' }
+if ($Suite -eq 'garden') { $options += '--garden-check' }
+if ($Suite -eq 'wildlife') { $options += '--wildlife-check' }
+if ($BotanicProof) { $options += '--courtyard-botanic-proof' }
+if ($Suite -eq 'interior_materials') { $options += '--interior-materials-check' }
+if ($Suite -eq 'forest') { $options += '--forest-visit-check' }
+if ($Suite -eq 'lounge') { $options += '--lounge-finish-check' }
+if ($Suite -eq 'courtyard') { $options += '--courtyard-check' }
+if ($Suite -eq 'cipher') { $options += '--courtyard-cipher-check' }
+if ($Suite -eq 'record_transmission') { $options += '--record-transmission-check' }
+if ($WindProof) { $options += '--courtyard-wind-proof' }
+if ($Suite -eq 'water') { $options += '--water-motion-check' }
 if ($Suite -eq 'grinder') { $options += '--grinder-check' }
 if ($Suite -eq 'embodiment') { $options += '--embodiment-check' }
 if ($Suite -eq 'resolve') { $options += '--resolve-check' }
@@ -52,6 +69,8 @@ if ($Suite -eq 'silver') { $options += '--silver-check' }
 if ($Suite -eq 'interior') { $options += '--interior-check' }
 if ($Suite -eq 'visitor') { $options += '--visitor-check' }
 if ($Suite -eq 'raw') { $options += '--raw-check' }
+if ($SphWater) { $options += '--sph-water' }
+if ($RocketboxResident) { $options += '--rocketbox-resident' }
 if ($LegacyFilm) { $options += '--legacy-film' }
 if ($Suite -eq 'restart') {
     $first = @($options) + '--leave-check'

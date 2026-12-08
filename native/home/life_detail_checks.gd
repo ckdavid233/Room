@@ -22,6 +22,20 @@ func run(t,room) -> void:
 	room.start_play()
 	room.quiet_walk=false
 	room.clockwork.data.speed=0
+	var kitchen=room.home.kitchen
+	var household=room.home.household
+	var breakfast_stage:Dictionary=room.home.d
+	breakfast_stage.stage="served"
+	breakfast_stage.result="全熟"
+	household.dock(Vector3(5.1974,.941,-3.2231))
+	kitchen.refresh()
+	t.check(room.home.breakfast_board_hit.collision_layer==0,"breakfast no longer targets the board after cooking")
+	t.check(household.recover_buried_breakfast(),"legacy served plate inside cutting board is recovered")
+	await t.face(Vector3(6.82,.01,-2.78),Vector3(6.03,.98,-3.15))
+	await t.settle(5)
+	t.check(room.action_id=="home_plate","recovered plate is reachable through the standard ray")
+	await tap(t,KEY_E)
+	t.check(breakfast_stage.stage=="dish","E eats the recovered meal and advances to washing")
 	var corner=room.diy_corner
 	await t.face(Vector3(7.65,.02,.25),Vector3(6.64,.46,.90))
 	await tap(t,KEY_B)
@@ -83,6 +97,10 @@ func run(t,room) -> void:
 	await t.settle(4)
 	await tap(t,KEY_E)
 	t.check(audit.restored,"ordinary E resets the emergency breaker")
+	var at_breaker:Vector3=audit.player.position
+	aim(audit,at_breaker,audit.IMPRINT_AT+Vector3.UP*1.17)
+	await room.get_tree().create_timer(.78).timeout
+	t.check(audit.wall_imprint.visible and audit.imprint_ink.albedo_color.a>.26,"the breaker reveals a quiet silhouette without a forced cut")
 	await t.shot("life-night-breaker")
 	aim(audit,stands[2],audit.CLUES[2].at)
 	await t.settle(4)

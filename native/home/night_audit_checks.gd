@@ -86,6 +86,24 @@ func run() -> void:
 	audit.set_physics_process(false)
 	audit.threat.position=Vector3(8.33,.04,.13)
 	await aim(audit,Vector3(7.52,.035,.13),Vector3(8.33,1.41,.13))
+	check(audit.echo_status.visible,"echo counterplay has an on-screen cue without audio")
+	audit.advance_echo(3.0,true,false)
+	check(audit.echo>Audit.ECHO_WARN and audit.echo_armed,"walking telegraphs the echo before the hunt")
+	audit.advance_echo(2.0,true,false)
+	check(audit.echo_hunt>4. and audit.echo_origin==audit.player.position,"ignored echo attracts the watcher to the actual last-known spot")
+	audit.advance_echo(2.0,true,true)
+	check(audit.echo<.25 and audit.echo_armed,"Shift walking cools echo before it can trigger again")
+	audit.advance_echo(1.0,false,false)
+	check(is_zero_approx(audit.echo),"stationary counterplay clears echo")
+	var entry:=int(audit.entry_index)
+	for i in Audit.ENTRY_POINTS.size():
+		audit.entry_index=i
+		audit.stage_break()
+		var from_:Vector3=audit.threat.position
+		var goal:=Vector3(4.16,.04,-1.18)
+		check(from_==Audit.ENTRY_POINTS[i] and audit.route_to(goal).distance_to(from_)>.1,"each possible entry has a reachable first navigation leg: "+str(i))
+	audit.entry_index=entry
+	audit.threat.position=Vector3(8.33,.04,.13)
 	var before:Vector3=audit.threat.position
 	audit.threat_delay=0.
 	audit.advance_watcher(.18)
@@ -96,6 +114,7 @@ func run() -> void:
 		if audit.fallbacks==1:break
 	check(audit.fallbacks==1 and audit.player.position.distance_to(Audit.RETREAT)<.045 and audit.found.size()==2,"unguarded contact returns to the bedroom checkpoint without losing earlier records")
 	check(var_to_str(room.s)==old_save,"a failed audit does not change normal house state")
+	check(is_zero_approx(audit.echo) and is_zero_approx(audit.echo_hunt),"checkpoint clears transient echo and leaves the bedroom safe")
 	audit.set_physics_process(true)
 	await aim(audit,positions[2],Audit.CLUES[2].at)
 	trigger(audit,KEY_E)
@@ -105,6 +124,11 @@ func run() -> void:
 	trigger(audit,KEY_E)
 	await create_timer(.43).timeout
 	check(audit.restored and audit.emergency.light_energy>.16 and audit.goal_index()==2,"flipping the breaker restores limited light and unlocks the living room")
+	check(audit.wall_imprint.visible and audit.imprint_ink.albedo_color.a>.10 and "表针声" in audit.report.text,"breaker reveals the authored shadow gradually with a textual sound cue")
+	if OS.get_cmdline_user_args().has("--echo-shots") and DisplayServer.get_name()!="headless":
+		await create_timer(.55).timeout
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_jpg(OS.get_environment("AFTERLIGHT_QA_DIR").path_join("night-breaker-imprint.jpg"),.92)
 	await aim(audit,positions[2],Audit.CLUES[2].at)
 	trigger(audit,KEY_E)
 	check(audit.found.size()==3 and not audit.targets[-1].visible and audit.goal_index()==Audit.ESCAPE_CHOICE,"the living-room event starts a second act instead of unlocking the computer")
@@ -143,6 +167,18 @@ func run() -> void:
 	await process_frame
 	audit.open()
 	await physics_frame
+	check(audit.entry_index!=entry,"sequential playthroughs enter the aisle from different points")
+	# Aim at the real remote relay and trigger the same E interaction as a player.
+	audit.set_physics_process(false)
+	audit.found={0:true,1:true,2:true}
+	audit.restored=true
+	audit.second_watch()
+	for i in 60:audit.advance_escape(1./60.)
+	await aim(audit,Vector3(6.98,.035,-4.13),Audit.RELAY)
+	check(audit.pick_target()==Audit.REMOTE,"alternate kitchen relay can be physically aimed")
+	trigger(audit,KEY_E)
+	for i in 60:audit.advance_escape(1./60.)
+	check(audit.escape_route=="厨房继电器" and audit.exit_open_fraction>.95,"remote route reopens the same door with no manual hold")
 	audit._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(audit.focus_paused,"focus loss pauses control")
 	trigger(audit,KEY_ESCAPE)

@@ -8,6 +8,10 @@ var plaster:StandardMaterial3D
 var metal:StandardMaterial3D
 var drapes:Array[MeshInstance3D]=[]
 var ties:Array[Node3D]=[]
+var bedroom_oak:StandardMaterial3D
+
+static func material_baseline() -> bool:
+	return OS.get_cmdline_user_args().has("--interior-material-before") or OS.get_environment("AFTERLIGHT_INTERIOR_MATERIAL_BEFORE")=="1"
 
 func tex(name_:String) -> Texture2D:
 	return load(SURF+name_+".jpg")
@@ -79,11 +83,23 @@ func setup(model:Node3D,meta:Dictionary) -> void:
 	flooring.uv1_scale=Vector3(3.25,2.85,1)
 	part("European oak floorboards").material_override=flooring
 	contact_map(part("European oak floorboards"),flooring,true)
+	bedroom_oak=flooring
+	if not material_baseline():
+		flooring.roughness_texture=preload("res://surfaces/bedroom-oak-matte.png")
+		flooring.normal_scale=.24
+		flooring.metallic_specular=.18
+		flooring.ao_light_affect=.84
 	walnut=scan("walnut",Color("#d5c3aa"),.55)
 	walnut.roughness=.78
 	walnut.clearcoat_enabled=true
 	walnut.clearcoat=.22
 	walnut.clearcoat_roughness=.48
+	if not material_baseline():
+		walnut.roughness=.96
+		walnut.normal_scale=.32
+		walnut.metallic_specular=.22
+		walnut.clearcoat=.067
+		walnut.clearcoat_roughness=.62
 	for id in ["Mesh066","Mesh074"]:
 		var piece:=model.find_child(id,true,false) as MeshInstance3D
 		if piece:veneer(piece,id=="Mesh074")
@@ -97,6 +113,10 @@ func setup(model:Node3D,meta:Dictionary) -> void:
 	linen.backlight=Color("#b9a382")
 	linen.uv1_scale=Vector3(3.7,11.5,1)
 	linen.metallic_specular=.19
+	if not material_baseline():
+		linen.normal_scale=.35
+		linen.metallic_specular=.13
+		linen.backlight=Color(.32,.26,.18)
 	linen.diffuse_mode=BaseMaterial3D.DIFFUSE_BURLEY
 	linen.detail_enabled=true
 	linen.detail_uv_layer=BaseMaterial3D.DETAIL_UV_2
@@ -151,7 +171,7 @@ func veneer(node:MeshInstance3D,reed:bool) -> void:
 func make_back_wall() -> void:
 	var lime:StandardMaterial3D=plaster.duplicate()
 	lime.albedo_color=Color("#85968a")
-	lime.normal_scale=.41
+	lime.normal_scale=.41 if material_baseline() else .25
 	lime.uv1_scale=Vector3(4.1,1.94,1)
 	var plane:=QuadMesh.new()
 	plane.size=Vector2(6.39,2.99)

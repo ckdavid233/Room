@@ -103,12 +103,17 @@ func _process(delta:float) -> void:
 	var has_mug_handle:=false
 	var has_carton_grip:=false
 	var carton_up:=Vector3.UP
+	var carry_grip:=false
 	var side:float=-1. if at_kettle else 1.
 	left=side<0.
 	model.scale=Vector3(side,1,1)
 	var arm_axis:=Vector3(ARM.x*side,ARM.y,ARM.z).normalized()
 	var exit_point:Vector3=room.camera.to_global(Vector3(.27*side,-.37,.004))
 	var shoulder:Vector3=room.camera.to_global(Vector3(.178*side,-.237,.075))
+	# Consume tap time even if a held object or another live grip takes
+	# priority. A released object must never replay an old reach animation.
+	var impulse_live:=impulse_time<impulse_duration
+	if impulse_live:impulse_time+=delta
 	if on_mirror:
 		target=room.mirror.finger
 		point=1.
@@ -148,6 +153,10 @@ func _process(delta:float) -> void:
 		pin=1.
 	elif room.props.held or holds_tea:
 		var item:RigidBody3D=room.tea.cup if holds_tea else room.props.held
+		carry_grip=true
+		var back_:Vector3=room.camera.global_basis.z
+		var flat_back:=Vector3(back_.x,0.,back_.z).normalized()
+		shoulder=room.camera.global_position+room.camera.global_basis.x*(.178*side)-Vector3.UP*.237+flat_back*.057
 		target=item.to_global(item.get_meta("grip_point",Vector3(.043,0.,0.)))
 		has_mug_handle=bool(item.get_meta("mug_handle",false))
 		has_carton_grip=bool(item.get_meta("carton_grip",false))
@@ -157,8 +166,7 @@ func _process(delta:float) -> void:
 			pin=.65+room.cushion.charge*.27
 		aiming=true
 		grip=float(item.get_meta("grip_close",.83))
-	elif impulse_time<impulse_duration:
-		impulse_time+=delta
+	elif impulse_live:
 		var t:=clampf(impulse_time/impulse_duration,0,1)
 		var ramp:=smoothstep(0,.30,t)*(1.-smoothstep(.59,1.,t))
 		var contact:=impulse_node.to_global(impulse_local) if is_instance_valid(impulse_node) else impulse_at
@@ -174,7 +182,7 @@ func _process(delta:float) -> void:
 	if aiming and contact_distance>reach_limit:
 		aiming=false
 	var desired:=1. if aiming else 0.
-	fade=move_toward(fade,desired,delta*(8.0 if aiming else 6.))
+	fade=move_toward(fade,desired,delta*(14.5 if aiming else 10.))
 	if fade<.001:
 		hide()
 		engaged=false
@@ -186,7 +194,7 @@ func _process(delta:float) -> void:
 		var local_anchor:=POINT if point>.15 else (PINCH if pin>.26 and grip<.75 else HOLD)
 		local_anchor.x*=side
 		var to:Vector3=target-exit_point
-		if to.length_squared()<.001:return
+		if to.length_squared()<.001:to=-room.camera.global_basis.z*.08
 		var up:Vector3=Vector3.UP if has_mug_handle or at_grinder else room.camera.global_basis.y
 		# Roll the wrist with the carton panel, rather than with camera pitch.
 		if has_carton_grip:up=carton_up
@@ -197,18 +205,28 @@ func _process(delta:float) -> void:
 			if wrist.distance_squared_to(elbow)<.0001:break
 			world_basis=contact_basis(wrist-elbow,up,arm_axis)
 			wrist=target-world_basis*local_anchor
-		var rot_ratio:=1.-exp(-delta*35)
+		var rot_ratio:=1.-exp(-delta*(55. if carry_grip else 44.))
 		if not engaged:
 			global_basis=world_basis
 			last_wrist=wrist
 		else:
 			global_basis=Basis(global_basis.get_rotation_quaternion().slerp(world_basis.get_rotation_quaternion(),rot_ratio))
-			last_wrist=target-global_basis*local_anchor if has_mug_handle or at_grinder or has_carton_grip else wrist
-		var thumb:=pin*(1.-grip)*(1.-point)
+			# Contact follows the wrist transform actually used by rendering,
+			# not the unsmoothed pose requested a fraction of a frame earlier.
+			last_wrist=target-global_basis*local_anchor
+		# Close the fingers as the palm nears contact instead of forming
+		# the complete grip back at the shoulder. Never move the anchor.
+		var closure:=smoothstep(.16,.78,fade)
+		var thumb:=pin*(1.-grip)*(1.-point)*closure
 		hand.set_blend_shape_value(pinch_index,lerpf(hand.get_blend_shape_value(pinch_index),thumb,rot_ratio))
-		hand.set_blend_shape_value(hold_index,lerpf(hand.get_blend_shape_value(hold_index),grip*(1.-point),rot_ratio))
+		hand.set_blend_shape_value(hold_index,lerpf(hand.get_blend_shape_value(hold_index),grip*(1.-point)*closure,rot_ratio))
 		if point_index>=0:hand.set_blend_shape_value(point_index,lerpf(hand.get_blend_shape_value(point_index),point,rot_ratio))
 		grip_kind="point" if point>.15 else ("pinch" if pin>.26 and grip<.75 else "grip")
+	else:
+		var loosen:=1.-exp(-delta*39.)
+		hand.set_blend_shape_value(pinch_index,lerpf(hand.get_blend_shape_value(pinch_index),0.,loosen))
+		hand.set_blend_shape_value(hold_index,lerpf(hand.get_blend_shape_value(hold_index),0.,loosen))
+		if point_index>=0:hand.set_blend_shape_value(point_index,lerpf(hand.get_blend_shape_value(point_index),0.,loosen))
 	global_position=last_wrist.lerp(exit_point,1.-smoothstep(0,1,fade))
 	if aiming:
 		var anchor:=POINT if point>.15 else (PINCH if pin>.26 and grip<.75 else HOLD)

@@ -27,6 +27,8 @@ var flash:=0.0
 var transition_alpha:=0.0
 var hover_pos:=Vector2(-1,-1)
 var interaction_guide_open:=true
+var settings_group:=""
+var build_label:String=preload("res://build_info.gd").label()
 const Ritual=preload("res://home/ritual.gd")
 var ritual_page:Dictionary={}
 var ritual_open:=false
@@ -266,11 +268,12 @@ func hud() -> void:
 			var sign_y:=minf(size.y-96.,c.y+30.)
 			if size.x<900. and size.y>=410.:sign_y=maxf(sign_y,minf(338.,size.y-96.))
 			paper_sign("action",str(room.prompt),sign_y,17)
-		room.guide.nav(self)
+		if not room.forest_visit.active:room.guide.nav(self)
 		var controls:="WASD  移动       E  互动       P  相机       J  光影手记       F1  手册       F7  居家手记"
-		if room.s.recorder:controls+="       V  收音"
+		if room.forest_visit.active:controls="WASD  漫步       E  返回路牌       F6  指南"
+		elif room.s.recorder:controls+="       V  收音"
 		line_text(Vector2(34,size.y-35),controls,16)
-		line_text(Vector2(size.x-220,size.y-35),"Esc   暂停",15,PALE,sans,182,HORIZONTAL_ALIGNMENT_RIGHT)
+		line_text(Vector2(size.x-220,size.y-35),"Esc   返回前院" if room.forest_visit.active else "Esc   暂停",15,PALE,sans,182,HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## Keep recipe guidance read-only: the kitchen remains the source of truth.
@@ -341,7 +344,19 @@ func interaction_guide() -> void:
 		info=PackedStringArray(["穿衣镜","R 哈气，按住左键在雾面写字","G 擦净；P 拍照；E 退开。"])
 	else:
 		var d:Dictionary=room.home.d
-		info=breakfast_guidance(d,room.home.household.holding_plate(),float(room.home.frac.get("fridge",0.)),room.action_id)
+		if room.forest_visit.active:
+			info=PackedStringArray(["林溪小径","WASD 漫步，Esc 回前院。"])
+		elif str(room.action_id)=="home_forest_trail":
+			info=PackedStringArray(["林溪小径","E 前往林溪，随时 Esc 回来。"])
+		elif str(room.action_id).begins_with("home_garden_"):
+			info=PackedStringArray(["角落花圃","R 选种，E 播种；拿浇水壶按 F，或等露天花盆淋雨。","开花后可保留，或按 E 剪一枝插入旁边花瓶。"])
+		elif str(room.action_id).begins_with("home_cipher_"):
+			info=PackedStringArray(["归巢窗格","E 看题签，R / E 反拨 / 正拨。","拨好后对准窗闩按 E 验证。"])
+		elif room.home.courtyard and str(room.action_id).begins_with("home_entry_"):
+			info=PackedStringArray(["出门去院子",str(room.prompt)])
+		elif room.home.courtyard and room.home.courtyard.contains(room.player.position):
+			info=PackedStringArray(["院子","新花圃在院子尽头的矮墙边。","信箱沿石路走；回家找带灯的门。"])
+		else:info=breakfast_guidance(d,room.home.household.holding_plate(),float(room.home.frac.get("fridge",0.)),room.action_id)
 		if info.is_empty() and not str(room.prompt).is_empty():
 			info=PackedStringArray(["当前互动",str(room.prompt)])
 	if info.is_empty():
@@ -459,28 +474,52 @@ func journal() -> void:
 		button("next",Rect2(p+Vector2(783,515),Vector2(84,40)),"下一页")
 
 func settings() -> void:
-	var p:=panel(748,574,"PREFERENCES","游戏设置")
-	line_text(p+Vector2(35,148),"画质",19,IVORY)
+	var tall:=610. if settings_group!="" else 515.
+	var p:=panel(748,tall,"PREFERENCES","游戏设置")
+	line_text(p+Vector2(35,144),"画质预设",19,IVORY)
 	for i in 4:
 		var q:int=[0,1,3,2][i]
-		button("quality_%d"%q,Rect2(p+Vector2(34+i*173,162),Vector2(166,41)),["流畅光栅","均衡光追","静止路径参考","精致实时光追"][q],q==room.s.quality)
-	var description:Array[String]=["以栅格光照运行，适合兼容模式。","混合光追，适合在整套住宅连续走动。","停驻观察复杂间接光与反射，走动时降低采样成本。","四次反弹和时域降噪，保留移动时的间接光与反射。"]
-	line_text(p+Vector2(35,231),description[int(room.s.quality)],16,PALE)
-	var screen:Vector2i=room.get_window().size
-	var internal:Vector2i=Vector2i(Vector2(screen)*room.get_viewport().scaling_3d_scale)
-	line_text(p+Vector2(35,260),"%s   ·   %d × %d 输出   /   %d × %d 内部"%[room.render_label(),screen.x,screen.y,internal.x,internal.y],14,PALE,mono)
-	button("upscaler",Rect2(p+Vector2(35,278),Vector2(209,39)),"重建  ·  "+room.budget.reconstruction_label())
-	button("mirror_detail",Rect2(p+Vector2(253,278),Vector2(184,39)),"镜面  ·  "+["省资源","自适应","高细节"][room.s.mirror_detail])
-	button("fullscreen",Rect2(p+Vector2(446,278),Vector2(137,39)),"切换全屏")
-	draw_line(p+Vector2(35,338),p+Vector2(714,338),Color(1,1,1,.15))
-	line_text(p+Vector2(35,372),"视角与音效",19,IVORY)
-	button("head_motion",Rect2(p+Vector2(35,389),Vector2(156,39)),"步态  ·  "+["关闭","舒缓","自然"][room.s.head_motion])
-	button("sensitivity",Rect2(p+Vector2(200,389),Vector2(176,39)),"鼠标  ·  "+["舒缓","标准","灵敏"][room.s.sensitivity])
-	button("hand",Rect2(p+Vector2(385,389),Vector2(155,39)),"身体  ·  "+("可见" if room.s.hand else "隐藏"))
-	button("sound",Rect2(p+Vector2(549,389),Vector2(165,39)),"音效  ·  "+("开启" if room.s.sound else "静音"))
-	button("time_speed",Rect2(p+Vector2(35,438),Vector2(209,39)),"房间时钟  ·  "+room.clockwork.SPEED_LABELS[int(room.clockwork.data.speed)])
-	line_text(p+Vector2(258,464),"回到第一人称后按 F3，看走动时的帧时间。",15,PALE)
-	button("quit",Rect2(p+Vector2(35,506),Vector2(158,41)),"保存并退出")
+		button("quality_%d"%q,Rect2(p+Vector2(34+i*173,156),Vector2(166,38)),["流畅光栅","均衡光追","静止路径参考","精致实时光追"][q],q==room.s.quality)
+	var description:=["优先保证流畅，适合大多数电脑。","平衡实时光照和走动性能。","停下观察时使用；走动时减少采样。","走动时也保留实时光追，开销最高。"]
+	line_text(p+Vector2(35,217),description[int(room.s.quality)],16,PALE)
+	button("sound",Rect2(p+Vector2(35,235),Vector2(166,37)),"音效  ·  "+("开启" if room.s.sound else "静音"))
+	button("fullscreen",Rect2(p+Vector2(211,235),Vector2(147,37)),"切换全屏")
+	line_text(p+Vector2(376,259),"游玩中按 F3 看帧时间",15,PALE)
+	var titles:={"display":"画面细节","controls":"操作与视角","world":"人物与环境"}
+	var summaries:={"display":"重建、镜面","controls":"步态、鼠标、身体显示","world":"人物模型、盘子水花、时钟"}
+	var y:=294.
+	for key:String in ["display","controls","world"]:
+		var opened:=settings_group==key
+		button("settings_group_"+key,Rect2(p+Vector2(35,y),Vector2(679,39)),("−  " if opened else "+  ")+titles[key],opened)
+		line_text(p+Vector2(424,y+25),summaries[key],15,(INK if opened else PALE),sans,270.,HORIZONTAL_ALIGNMENT_RIGHT)
+		y+=47.
+		if opened:y+=settings_details(key,p+Vector2(35,y-1.))
+	button("quit",Rect2(p+Vector2(35,tall-57.),Vector2(158,39)),"保存并退出")
+	line_text(p+Vector2(376,tall-34.),"构建  "+build_label,14,PALE,sans,338.,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func settings_details(which:String,at:Vector2) -> float:
+	match which:
+		"display":
+			button("upscaler",Rect2(at,Vector2(209,36)),"重建  ·  "+room.budget.reconstruction_label())
+			button("mirror_detail",Rect2(at+Vector2(219,0),Vector2(184,36)),"镜面  ·  "+["省资源","自适应","高细节"][room.s.mirror_detail])
+			var size_out:Vector2i=room.get_window().size
+			var internal:Vector2i=Vector2i(Vector2(size_out)*room.get_viewport().scaling_3d_scale)
+			line_text(at+Vector2(2,58),"%s  ·  %d × %d 输出  /  %d × %d 内部"%[room.render_label(),size_out.x,size_out.y,internal.x,internal.y],14,PALE,mono)
+			return 74.
+		"controls":
+			button("head_motion",Rect2(at,Vector2(156,36)),"步态  ·  "+["关闭","舒缓","自然"][room.s.head_motion])
+			button("sensitivity",Rect2(at+Vector2(166,0),Vector2(176,36)),"鼠标  ·  "+["舒缓","标准","灵敏"][room.s.sensitivity])
+			button("hand",Rect2(at+Vector2(352,0),Vector2(155,36)),"身体  ·  "+("可见" if room.s.hand else "隐藏"))
+			return 46.
+		"world":
+			button("rocketbox_avatar",Rect2(at,Vector2(165,36)),"人物  ·  "+("新版" if room.s.rocketbox_avatar else "原版"))
+			button("water_splash",Rect2(at+Vector2(175,0),Vector2(185,36)),"盘子水花  ·  "+("模拟" if room.simulated_plate_spray() else "经典"))
+			button("time_speed",Rect2(at+Vector2(370,0),Vector2(209,36)),"房间时钟  ·  "+room.clockwork.SPEED_LABELS[int(room.clockwork.data.speed)])
+			var model_note:="人物设定下次启动生效。"
+			if "--rocketbox-resident" in OS.get_cmdline_user_args():model_note="本次由快捷入口启用新版人物；此处保存下次常规启动的选择。"
+			line_text(at+Vector2(2,57),model_note,14,PALE)
+			return 72.
+	return 0.
 
 func rest_panel() -> void:
 	var p:=panel(688,427,"BEDSIDE    /    REST","睡到什么时候？")

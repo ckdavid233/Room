@@ -42,6 +42,7 @@ var mode:="menu"
 var return_mode:="menu"
 var ready_for_play:=false
 var entered:=false
+var forest_visit=preload("res://forest/forest_visit.gd").new()
 var in_transition:=false
 var action_body:CollisionObject3D
 var action_id:=""
@@ -77,6 +78,7 @@ var resolution_ceiling:=1.0
 var finish_resolve=preload("res://home/temporal_resolve.gd").new()
 var camera_stack:=Compositor.new()
 var budget=preload("res://render_budget.gd").new()
+var perf_report=preload("res://perf_report.gd").new()
 var exhibited:Dictionary={}
 var atelier=preload("res://archive/atelier.gd").new()
 var linen=preload("res://linen_physics.gd").new()
@@ -113,6 +115,7 @@ const HOUSE_SCENE := "res://home/house.glb"
 var load_status:="正在准备房间…"
 var load_failed:=false
 var booting:=false
+var splash_launch_override:="--sph-water" in OS.get_cmdline_user_args()
 
 
 func _ready() -> void:
@@ -250,6 +253,8 @@ func boot_room() -> void:
 	await get_tree().process_frame
 	add_child(home)
 	home.setup(self,rooms[1])
+	add_child(forest_visit)
+	forest_visit.setup(self)
 	add_child(hand_grinder)
 	hand_grinder.setup(self)
 	add_child(diy_corner)
@@ -276,6 +281,8 @@ func boot_room() -> void:
 	guide.setup(self)
 	add_child(budget)
 	budget.setup(self)
+	add_child(perf_report)
+	perf_report.setup(self)
 	terminal.harbour.setup(terminal,self)
 	terminal.optics.setup(self,terminal)
 	light_table.room=self
@@ -290,6 +297,7 @@ func boot_room() -> void:
 	get_viewport().size_changed.connect(configure_quality)
 	hud.queue_redraw()
 	print("AFTERLIGHT READY | ",gpu_name," | ",render_label())
+	print("AFTERLIGHT BUILD | ",hud.build_label)
 	if OS.get_cmdline_user_args().has("--startup-check"):
 		get_tree().quit()
 	elif OS.get_cmdline_user_args().has("--qa") and not OS.get_cmdline_user_args().has("--study"):
@@ -622,6 +630,9 @@ func setup_sound() -> void:
 	music.max_distance=12
 	music.volume_db=-5
 	music.stream=sounds.get("vinyl" if int(s.record_side)==0 else "ferry_side_b")
+	var room_sound:=preload("res://audio/record_transmission.gd").new()
+	room_sound.attach(self,music)
+	add_child(room_sound)
 	if s.vinyl and music.stream and DisplayServer.get_name()!="headless":music.play()
 
 func refresh_audio() -> void:
@@ -647,6 +658,7 @@ func sfx(id:String, at:Variant=null,volume:=0.) -> void:
 
 func save_game() -> void:
 	if not ready_for_play or mode=="night_audit":return
+	var save_begin:=Time.get_ticks_usec() if perf_report.active else 0
 	clockwork.remember()
 	if boatyard.active:boatyard.remember()
 	deck.remember()
@@ -654,9 +666,10 @@ func save_game() -> void:
 	s.props=props.snapshot()
 	home.cold_storage.persist_carry(s.props)
 	if entered:
-		s.pose=[player.position,yaw,pitch]
+		s.pose=forest_visit.pose()
 	if not state.store():
 		hud.tell("存档写入失败，请检查磁盘空间")
+	if save_begin>0:perf_report.note_save(float(Time.get_ticks_usec()-save_begin)*.001)
 
 func _notification(what:int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and ready_for_play and not in_transition:
@@ -729,10 +742,12 @@ func start_play() -> void:
 		entered=true
 		if s.pose.size()==3 and s.pose[0] is Vector3 and s.pose[0].is_finite():
 			var saved_pos:Vector3=s.pose[0]
-			if home.PLAN.contains(saved_pos,.16) and saved_pos.y>=-.04 and saved_pos.y<1.44:
+			if home.walkable(saved_pos,.16) and saved_pos.y>=-.04 and saved_pos.y<1.44:
 				player.position=saved_pos
 				yaw=s.pose[1]
 				pitch=s.pose[2]
+			elif home.courtyard and saved_pos.x>9.30 and saved_pos.x<24.0:
+				player.position=home.courtyard.INSIDE_SAFE
 		if post.complete():hud.tell("第 %d 天　%s　/　门边留着远灯岛寄来的折页。"%[s.day,clockwork.stamp])
 		elif post.pending():hud.tell("回信已经寄出。睡醒后再听信篮里的动静。")
 		elif home.PLAN.BED.has_point(Vector2(player.position.x,player.position.z)):
@@ -744,14 +759,22 @@ func start_play() -> void:
 
 func open_panel(which:String) -> void:
 	return_mode="play" if mode in ["photo","play"] else "menu"
+	if which=="settings":hud.settings_group=""
 	set_mode(which)
 	if which=="journal":
 		hud.album_page=0
 		load_album()
 
+func simulated_plate_spray() -> bool:
+	return splash_launch_override or bool(s.water_splash)
+
 func command(which:String) -> void:
 	if in_transition or not ready_for_play:return
-	if which.begins_with("quality_"):
+	if which.begins_with("settings_group_"):
+		var group:=which.trim_prefix("settings_group_")
+		if mode=="settings" and group in ["display","controls","world"]:
+			hud.settings_group="" if hud.settings_group==group else group
+	elif which.begins_with("quality_"):
 		s.quality=int(which.get_slice("_",1))
 		configure_quality()
 		save_game()
@@ -794,6 +817,14 @@ func command(which:String) -> void:
 			"head_motion":
 				s.head_motion=(int(s.head_motion)+1)%3
 				save_game()
+			"water_splash":
+				s.water_splash=not simulated_plate_spray()
+				splash_launch_override=false
+				home.kitchen.refresh()
+				save_game()
+			"rocketbox_avatar":
+				s.rocketbox_avatar=not s.rocketbox_avatar
+				save_game()
 			"mirror_detail":
 				s.mirror_detail=(int(s.mirror_detail)+1)%3
 				mirror.last_resize=.5
@@ -821,10 +852,14 @@ func _unhandled_input(event:InputEvent) -> void:
 		if load_failed and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_R:
 			boot_room.call_deferred()
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F3 and event.shift_pressed:
+		perf_report.request()
+		return
 	if mode=="night_audit":
 		night_audit.handle(event)
 		return
 	if in_transition:return
+	if forest_visit.control(event):return
 	if diy_corner.handle_input(event):return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F3:
 		budget.toggle()
@@ -1055,6 +1090,8 @@ func update_target() -> void:
 	action_body=r.get("collider")
 	action_id=action_body.get_meta("action","") if action_body else ""
 	match action_id:
+		"home_forest_trail":prompt="E   沿小径前往林溪"
+		"forest_exit":prompt="E   原路返回前院"
 		"curtain":prompt="E   开合这幅布帘    /    按住左键沿轨道拖动"
 		"task_lamp":prompt="E   灯开关    /    按住左键拉动灯臂    /    T   布光与测光"
 		"blind_chain":prompt="按住左键牵珠链    /    滚轮调叶片角度"
@@ -1082,6 +1119,9 @@ func update_target() -> void:
 
 func interact() -> void:
 	update_target()
+	if action_id=="home_forest_trail":
+		forest_visit.enter()
+		return
 	if home.herbs.push_glass():return
 	if action_id==hand_grinder.ACTION:
 		hand_grinder.use()
@@ -1421,9 +1461,10 @@ func _physics_process(delta:float) -> void:
 		player.velocity.y=-.36 if player.is_on_floor() else maxf(-12.,player.velocity.y-9.81*delta)
 		var before:=player.position
 		player.move_and_slide()
-		if player.position.y<-.16:
+		if forest_visit.active:forest_visit.after_move()
+		elif player.position.y<-.16:
 			player.position.y=.015
-			if not home.PLAN.contains(player.position,.10):player.position=START
+			if not home.walkable(player.position,.10):player.position=home.courtyard.INSIDE_SAFE if home.courtyard and player.position.x>9.30 else START
 			player.velocity=Vector3.ZERO
 			player.reset_physics_interpolation()
 			view_motion.reset()
@@ -1436,7 +1477,7 @@ func _physics_process(delta:float) -> void:
 			foot_index=(foot_index+1)%4
 			var on_wool:bool=home.PLAN.rug(player.position)
 			var step:="wool_%d"%(foot_index%3+1) if on_wool else "step_%d"%(foot_index+1)
-			if player.position.x>.45 and player.position.z<(-1.72 if player.position.x>3.2 else -2.92):step="step_stone_%d"%(foot_index+1)
+			if (home.courtyard and home.courtyard.contains(player.position)) or (player.position.x>.45 and player.position.z<(-1.72 if player.position.x>3.2 else -2.92)):step="step_stone_%d"%(foot_index+1)
 			elif player.position.z>3.22:step="step_deck_%d"%(foot_index+1)
 			var foot_side:=Vector3.RIGHT.rotated(Vector3.UP,yaw) * (.12 if foot_index%2==0 else -.12)
 			var db:=lerpf(-7.,2.,clampf(current.length()/2.65,0.,1.))

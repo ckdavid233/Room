@@ -1,4 +1,11 @@
 extends Node3D
+# Hand-placed on safe water beside each existing chart berth, not in its approach center.
+const BERTH_LIGHTS:=[
+	[Vector2(-.42,6.17),Vector2(1.62,6.38)],
+	[Vector2(-8.04,-2.84),Vector2(-7.97,-4.93)],
+	[Vector2(-2.06,-4.58),Vector2(.08,-4.48)],
+	[Vector2(8.40,-2.19),Vector2(8.34,.03)]
+]
 
 var nav
 var gate:SubViewport
@@ -23,6 +30,13 @@ var wheel:Node3D
 var compass:Node3D
 var lever:Node3D
 var glance:=0.
+var bridge_lamp:OmniLight3D
+var lamp_on:=true
+var bridge_repeater:Node3D
+var bearing_label:Label3D
+var range_guides:Node3D
+var range_posts:Array[Node3D]=[]
+var marked_berth:=-1
 
 func fit_launch(paint:int) -> void:
 	var kit=preload("res://boatyard/model.gd")
@@ -50,6 +64,7 @@ func setup(view:SubViewport,sim) -> void:
 	wheel=helm_station.find_child("ShipsWheel",true,false)
 	compass=helm_station.find_child("CompassRose",true,false)
 	lever=helm_station.find_child("EngineLever",true,false)
+	bridge_finish()
 	var material_cache:Dictionary={}
 	for child in port.find_children("*","MeshInstance3D",true,false):
 		for i in child.mesh.get_surface_count():
@@ -126,8 +141,129 @@ func setup(view:SubViewport,sim) -> void:
 	mast.material_override=flag
 	marker.add_child(mast)
 	mast.rotation.z=PI
+	build_range_lights()
 	set_weather(0)
 	update(0.,true,true)
+
+func bridge_finish() -> void:
+	# Clone only materials used by this bridge; do not tune shared house surfaces.
+	var copies:Dictionary={}
+	for part:MeshInstance3D in helm_station.find_children("*","MeshInstance3D",true,false):
+		for index in part.mesh.get_surface_count():
+			var original:=part.get_active_material(index) as StandardMaterial3D
+			if original==null:continue
+			if not copies.has(original):
+				var copy:StandardMaterial3D=original.duplicate()
+				var title:=original.resource_name.to_lower()
+				if "brass" in title:
+					copy.roughness=.38
+					copy.metallic=.67
+					copy.normal_texture=preload("res://home/brushed-normal.png")
+					copy.normal_enabled=true
+					copy.normal_scale=.42
+				elif "teak" in title:
+					copy.roughness=.59
+					copy.albedo_color=copy.albedo_color.lerp(Color("#643f29"),.16)
+				elif "enamel" in title:
+					copy.roughness=.42
+					copy.metallic=.24
+					copy.clearcoat_enabled=true
+					copy.clearcoat=.21
+				elif "bakelite" in title:copy.roughness=.46
+				copies[original]=copy
+			part.set_surface_override_material(index,copies[original])
+	bridge_repeater=Node3D.new()
+	helm_station.add_child(bridge_repeater)
+	bridge_repeater.position=Vector3(-.104,.787,-.345)
+	bridge_repeater.rotation.x=.46
+	var frame_:=finish(Color("#63523d"),.42,.60)
+	var face:=finish(Color("#1e2d29"),.63,.08)
+	part_box(helm_station,Vector3(-.104,.768,-.349),Vector3(.159,.036,.095),frame_)
+	part_box(bridge_repeater,Vector3.ZERO,Vector3(.181,.027,.116),frame_)
+	part_box(bridge_repeater,Vector3(0.,.015,0.),Vector3(.169,.006,.107),face)
+	var upper:=bridge_label("泊位方位",Vector3(0.,.020,-.034),.015,Color("#d0b189"))
+	bearing_label=bridge_label("000°",Vector3(0.,.020,.003),.035,Color("#f4ceb1"))
+	var hint:=bridge_label("艏向  /  相对",Vector3(0.,.020,.039),.010,Color("#9cafa3"))
+	upper.outline_size=0
+	hint.outline_size=0
+	bridge_lamp=OmniLight3D.new()
+	helm_station.add_child(bridge_lamp)
+	bridge_lamp.position=Vector3(-.036,.906,-.219)
+	bridge_lamp.light_color=Color("#ffd08f")
+	bridge_lamp.omni_range=.73
+	bridge_lamp.omni_attenuation=1.37
+	bridge_lamp.light_energy=.33
+	bridge_lamp.shadow_enabled=false
+
+func finish(color_:Color,roughness_:float,metallic_:=0.) -> StandardMaterial3D:
+	var material:=StandardMaterial3D.new()
+	material.albedo_color=color_
+	material.roughness=roughness_
+	material.metallic=metallic_
+	return material
+
+func part_box(parent:Node3D,p:Vector3,sz:Vector3,mat:Material) -> void:
+	var shape:=BoxMesh.new()
+	shape.size=sz
+	piece(parent,p,shape,mat)
+
+func piece(parent:Node3D,p:Vector3,shape:Mesh,mat:Material) -> void:
+	var m:=MeshInstance3D.new()
+	m.mesh=shape
+	m.material_override=mat
+	m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(m)
+	m.position=p
+
+func cyl(parent:Node3D,p:Vector3,top:float,bottom:float,h:float,mat:Material) -> void:
+	var cylinder:=CylinderMesh.new()
+	cylinder.top_radius=top
+	cylinder.bottom_radius=bottom
+	cylinder.height=h
+	cylinder.radial_segments=16
+	piece(parent,p,cylinder,mat)
+
+func bridge_label(value:String,at:Vector3,h:float,color_:Color) -> Label3D:
+	var label_:=Label3D.new()
+	label_.text=value
+	label_.font_size=43
+	label_.pixel_size=h/43.
+	label_.outline_size=2
+	label_.outline_modulate=Color("#15201d")
+	label_.modulate=color_
+	label_.rotation.x=-PI*.50
+	bridge_repeater.add_child(label_)
+	label_.position=at
+	return label_
+
+func build_range_lights() -> void:
+	range_guides=Node3D.new()
+	add_child(range_guides)
+	var iron:=finish(Color("#425551"),.68,.20)
+	var brass:=finish(Color("#b69763"),.38,.46)
+	var glass:=finish(Color("#ecd7a0"),.31)
+	glass.emission_enabled=true
+	glass.emission=Color("#ffd885")
+	glass.emission_energy_multiplier=1.10
+	for i in 2:
+		var post:=Node3D.new()
+		range_guides.add_child(post)
+		range_posts.append(post)
+		var height:=.56 if i==0 else .84
+		cyl(post,Vector3.UP*.056,.164,.195,.142,iron)
+		cyl(post,Vector3.UP*(height*.50),.026,.048,height,iron)
+		cyl(post,Vector3.UP*(height-.063),.065,.058,.036,brass)
+		cyl(post,Vector3.UP*height,.052,.052,.091,glass)
+		cyl(post,Vector3.UP*(height+.064),.022,.082,.040,iron)
+
+func reposition_guides(destination:int) -> void:
+	if marked_berth==destination:return
+	marked_berth=destination
+	for i in 2:
+		var p:Vector2=BERTH_LIGHTS[destination][i]
+		range_posts[i].position=Vector3(p.x,.018,p.y)
+	water.set_shader_parameter("range_a",BERTH_LIGHTS[destination][0])
+	water.set_shader_parameter("range_b",BERTH_LIGHTS[destination][1])
 
 func set_weather(id:int) -> void:
 	if weather==id:return
@@ -144,6 +280,7 @@ func set_weather(id:int) -> void:
 	light.light_color=[Color("#ffdb9a"),Color("#eeedcf"),Color("#b3c4ee")][id]
 	water.set_shader_parameter("deep",[Color("#24585e"),Color("#255b6d"),Color("#173644")][id])
 	water.set_shader_parameter("shoal",[Color("#508e84"),Color("#4a8493"),Color("#35575d")][id])
+	water.set_shader_parameter("route_tint",[.38,.51,.71][id])
 	for m in lights:m.emission_energy_multiplier=[.28,.26,2.40][id]
 	env.fog_enabled=true
 	env.fog_density=[.003,.006,.010][id]
@@ -162,6 +299,11 @@ func update(dt:float,overview:bool,snap:=false) -> void:
 	water.set_shader_parameter("bow",nav.direction())
 	water.set_shader_parameter("speed",nav.velocity.length())
 	var dest:Vector2=nav.berth(nav.destination())
+	reposition_guides(nav.destination())
+	range_guides.visible=not overview and not nav.finish
+	water.set_shader_parameter("ranges_visible",range_guides.visible)
+	for i in 2:
+		range_posts[i].position.y=.022+.019*sin(time*2.2+float(i)*1.43)
 	marker.position=Vector3(dest.x,0,dest.y)
 	marker.visible=not nav.finish
 	var pulse:=1.+.055*sin(time*3.)
@@ -171,8 +313,14 @@ func update(dt:float,overview:bool,snap:=false) -> void:
 	mast.rotation.y=-.16*time
 	helm_station.visible=aboard and not overview
 	env.background_mode=Environment.BG_SKY if helm_station.visible else Environment.BG_COLOR
+	bridge_lamp.visible=helm_station.visible and lamp_on
 	if helm_station.visible:
 		helm_station.transform=boat.transform
+		var into:Vector2=dest-nav.pos
+		var bearing:=atan2(into.x,-into.y)
+		var relative:=roundi(rad_to_deg(angle_difference(nav.heading,bearing)))
+		bearing_label.text=("%s %03d°"%["右" if relative>0 else "左",absi(relative)]) if absi(relative)>=2 else "正前 000°"
+		bearing_label.modulate=Color("#f4d5a9") if lamp_on else Color("#879c97")
 		wheel.rotation.z=-nav.rudder*1.61
 		compass.rotation.y=nav.heading
 		lever.rotation.x=-.36*nav.throttle

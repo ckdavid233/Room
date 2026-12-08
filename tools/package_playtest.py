@@ -1,4 +1,4 @@
-"""Create a portable Windows playtest archive from a verified native build."""
+"""Create a portable Windows release archive from a verified native build."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -17,7 +17,7 @@ HELP = '''栖间 · Afterlight {version} | Windows x64 正式版
 3. WASD 行走，鼠标环顾，E 互动，Esc 暂停；F1 地图，T 开启「第一次到家」。
 4. 场景较卡时，到设置切换「混合光追」或「光栅」。光追不是运行必需。
 5. 恐怖支线需在卧室电脑自愿开启：走近按 E，Y 看提示，Enter 进入，Esc 随时退出。
-
+{arcade}{courtyard}
 支持 Windows x64（CPU 支持 AVX2）及 Vulkan 1.2 驱动。无需安装编辑器、Python 或 Blender。
 现有住宅存档保留在 %APPDATA%/AfterlightRoom，不随压缩包发送。
 源码、完整操作说明和问题反馈：https://github.com/ckdavid233/Room
@@ -45,7 +45,11 @@ def main():
         with zipfile.ZipFile(temp, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=5) as z:
             for dest, src in items.items():
                 z.write(src, dest)
-            z.writestr('开始游玩.txt', HELP.format(version=args.version).encode('utf-8-sig'))
+            arcade = ('6. 卧室电脑按 E，桌面按 M 开启「脉冲方阵」。Enter 开始，Esc 回房间。\n'
+                      if tuple(map(int, args.version.split('.'))) >= (1, 6, 1) else '')
+            courtyard = ('7. 想去院子，从客厅靠厨房的东墙找出户门，按 E 后步行出门。F1 地图第 22 个点可标记。' + chr(10)
+                         if tuple(map(int, args.version.split('.'))) >= (1, 7, 0) else '')
+            z.writestr('开始游玩.txt', HELP.format(version=args.version, arcade=arcade, courtyard=courtyard).encode('utf-8-sig'))
         with zipfile.ZipFile(temp) as z:
             if set(z.namelist()) != set(items) | {'开始游玩.txt'} or z.testzip() is not None:
                 raise RuntimeError('ZIP content or CRC verification failed')

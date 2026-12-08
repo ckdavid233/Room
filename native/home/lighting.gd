@@ -58,8 +58,17 @@ func setup(h) -> void:
 		lamps[key]=lights
 		level[key]=float(home.d.circuits[key])
 		apply(key)
-	portal=area(Vector3(6.31,1.68,3.105),Vector2(4.19,1.77),Color.WHITE,Vector3(0,-.13,-1),10.)
-	kitchen_portal=area(Vector3(5.99,1.96,-5.485),Vector2(1.18,1.21),Color.WHITE,Vector3(0,-.12,1),6.)
+	# Use the existing single large aperture pass; no second accent light.
+	# Aim inward and across the rug/sofa at a shallow angle, rather than
+	# washing the centre of the entire wing equally.
+	var former:bool=preload("res://home/living_window_finish.gd").baseline()
+	portal=area(Vector3(6.31,1.68,3.105),Vector2(4.19,1.77),Color.WHITE,Vector3(0,-.13,-1) if former else Vector3(-.30,-.23,-1),10. if former else 7.0)
+	var original_kitchen:bool=preload("res://interior_finish.gd").material_baseline()
+	kitchen_portal=area(Vector3(5.99,1.96,-5.485),Vector2(1.18,1.21),Color.WHITE,Vector3(0,-.12,1) if original_kitchen else Vector3(-.17,-.32,1),6. if original_kitchen else 5.55)
+	if not original_kitchen:
+		# Window spill now meets the counter / island instead of the back of
+		# the room. Keep the under-cabinet practical and one aperture pass.
+		kitchen_portal.light_specular=.25
 	bath_portal=area(Vector3(.51,2.18,-4.53),Vector2(1.22,.84),Color.WHITE,Vector3(1,-.18,0),4.7)
 	fridge_lamp=OmniLight3D.new()
 	add_child(fridge_lamp)

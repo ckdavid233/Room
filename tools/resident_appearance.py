@@ -71,7 +71,7 @@ def cloth_grade(image):
     yy,xx=np.mgrid[:height,:width]
     u,v=xx/width,yy/height
     value=rgb @ np.array([.2126,.7152,.0722])
-    shirt=((u>.81)&(v>.24)&(v<.56))|((u>.54)&(u<.67)&(v<.307))|((u<.158)&(v>.10)&(v<.221))|((u>.60)&(u<.80)&(v>.55)&(v<.64))
+    shirt=((u>.831)&(v>.24)&(v<.56))|((u>.54)&(u<.67)&(v<.307))|((u<.158)&(v>.10)&(v<.221))|((u>.60)&(u<.80)&(v>.55)&(v<.64))
     denim=(v>.541)&(u<.649)&(rgb[:,:,2]-rgb[:,:,0]>12.)
     upper=(value>15.)&~shirt&~denim&(v<.94)
     tint=np.array([52.,59.,70.])

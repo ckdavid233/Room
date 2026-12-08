@@ -38,8 +38,9 @@ const CIRCUITS := [
 	},
 ]
 
-enum Page { DESKTOP, PUZZLE, ALBUM, ARCHIVE, TAPES, HARBOUR, OPTICS, HOME, NIGHT_AUDIT }
+enum Page { DESKTOP, PUZZLE, ALBUM, ARCHIVE, TAPES, HARBOUR, OPTICS, HOME, NIGHT_AUDIT, ARCADE }
 var ledger
+var arcade=preload("res://home/pulse_arcade.gd").new()
 var harbour=preload("res://harbour/application.gd").new()
 var optics=preload("res://optics/workbench.gd").new()
 var tape
@@ -144,14 +145,29 @@ func exit_terminal() -> void:
 func _set_page(next: Page) -> void:
 	if page==Page.HARBOUR and next!=Page.HARBOUR:harbour.leave()
 	if page==Page.OPTICS and next!=Page.OPTICS:optics.leave()
+	if page==Page.ARCADE and next!=Page.ARCADE:arcade.leave()
 	page = next
 	if page==Page.HARBOUR:harbour.open()
 	if page==Page.OPTICS:optics.open()
-	set_process(active and page in [Page.PUZZLE,Page.HARBOUR,Page.OPTICS])
+	if page==Page.ARCADE:
+		arcade.enter()
+		elapsed=0.
+	set_process(active and page in [Page.PUZZLE,Page.HARBOUR,Page.OPTICS,Page.ARCADE])
 	_refresh()
 
 
 func _process(dt: float) -> void:
+	if page==Page.ARCADE:
+		if arcade.state==arcade.State.RUNNING:
+			arcade.step(dt,arcade.movement(),arcade.aim_direction(),Input.is_physical_key_pressed(KEY_SPACE))
+			elapsed+=dt
+			if elapsed>=1./45. or arcade.state in [arcade.State.WON,arcade.State.LOST]:
+				elapsed=fmod(elapsed,1./45.)
+				_refresh()
+		if arcade.state in [arcade.State.WON,arcade.State.LOST] and not arcade.summary_saved:
+			arcade.summary_saved=true
+			_store()
+		return
 	if page==Page.OPTICS:
 		optics.process(dt)
 		return
@@ -171,6 +187,7 @@ func _store() -> void:
 	cfg.set_value("progress", "orientations", orientations)
 	cfg.set_value("progress", "moves", moves)
 	cfg.set_value("progress", "best", best)
+	cfg.set_value("arcade","pulse_best",arcade.best)
 	if cfg.save(store_path + ".new") != OK:
 		return
 	var dir := DirAccess.open(store_path.get_base_dir())
@@ -189,6 +206,8 @@ func _load() -> void:
 	if cfg.load(store_path) != OK:
 		if cfg.load(store_path + ".bak") != OK:
 			return
+	var record:Variant=cfg.get_value("arcade","pulse_best",0)
+	if record is int:arcade.best=clampi(record,0,99999)
 	var saved_level: Variant = cfg.get_value("progress", "level", -1)
 	var saved_moves: Variant = cfg.get_value("progress", "moves", -1)
 	var saved_best: Variant = cfg.get_value("progress", "best", null)
@@ -305,6 +324,11 @@ func key(code: int) -> void:
 		night_audit_requested.emit()
 	elif page==Page.DESKTOP and code==KEY_Y:
 		_set_page(Page.NIGHT_AUDIT)
+	elif page==Page.DESKTOP and code==KEY_M:
+		_set_page(Page.ARCADE)
+	elif page==Page.ARCADE:
+		arcade.key(code)
+		_refresh()
 	elif page==Page.DESKTOP and code==KEY_H:
 		_set_page(Page.HOME)
 	elif page==Page.HOME:
@@ -361,6 +385,10 @@ func pointer(uv: Vector2) -> void:
 		elif Rect2(55,407,327,64).has_point(p):_set_page(Page.OPTICS)
 		elif Rect2(395,407,300,64).has_point(p):_set_page(Page.HOME)
 		elif Rect2(695,409,279,61).has_point(p):_set_page(Page.NIGHT_AUDIT)
+		elif Rect2(692,474,279,43).has_point(p):_set_page(Page.ARCADE)
+	elif page==Page.ARCADE:
+		arcade.click(p)
+		_refresh()
 	elif page==Page.NIGHT_AUDIT:
 		if Rect2(77,413,282,63).has_point(p):night_audit_requested.emit()
 		elif Rect2(396,413,238,63).has_point(p):_set_page(Page.DESKTOP)
@@ -418,6 +446,8 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, size / CANVAS)
 	if page==Page.NIGHT_AUDIT:
 		_draw_night_audit()
+	elif page==Page.ARCADE:
+		arcade.draw(self)
 	elif page==Page.HOME and ledger:
 		ledger.draw()
 	elif page == Page.PUZZLE:
@@ -441,7 +471,7 @@ func _draw_bar() -> void:
 	draw_rect(Rect2(0, 0, CANVAS.x, 41), Color("#0d1f2e"))
 	draw_circle(Vector2(27, 21), 5, MINT, true, -1, true)
 	_label("栖间  /  DESK", 45, 27, 17, CREAM, bold)
-	var title:String={Page.DESKTOP:"工作台",Page.ARCHIVE:"渡口档案",Page.TAPES:"声音工作台",Page.HARBOUR:"夜班渡口",Page.OPTICS:"光学工坊",Page.HOME:"住户簿",Page.NIGHT_AUDIT:"夜间校验"}.get(page,"余光")
+	var title:String={Page.DESKTOP:"工作台",Page.ARCHIVE:"渡口档案",Page.TAPES:"声音工作台",Page.HARBOUR:"夜班渡口",Page.OPTICS:"光学工坊",Page.HOME:"住户簿",Page.NIGHT_AUDIT:"夜间校验",Page.ARCADE:"脉冲方阵"}.get(page,"余光")
 	_label(title,194,27,16,MUTED)
 	_label(clock_text, 940, 27, 18, CREAM, mono)
 
@@ -547,6 +577,9 @@ func _draw_desktop() -> void:
 	_rounded(Rect2(692,416,279,43),3,Color("#41302d"))
 	_label("夜间校验",711,444,19,CREAM,bold)
 	_label("独立故事    Y",842,443,15,Color("#e9cb9d"),mono)
+	_rounded(Rect2(692,474,279,43),3,Color("#21443e"))
+	_label("脉冲方阵",711,502,19,CREAM,bold)
+	_label("复古街机    M",842,501,15,MINT,mono)
 	var complete := 0
 	for score in best:
 		if score > 0:

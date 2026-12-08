@@ -4,43 +4,66 @@ const OUTLET:=Vector3(6.045,1.128,-5.239)
 const SINK_Y:=.736
 const PLATE_Y:=.755
 const SIDES:=12
-const SECTIONS:=13
-const DROPS:=14
+const SECTIONS:=18
+const DROPS:=22
+const PLATE_BAKE=preload("res://home/faucet_plate_sph.gd")
 var stream:MeshInstance3D
 var impact:MeshInstance3D
 var column:ShaderMaterial
+var splash_material:ShaderMaterial
+var jet_length:=.392
 var fill:Tween
 var running:=false
+var baked_plate:=false
+var baked_texture:ImageTexture
+const SIMPLE_BOUNDS:=AABB(Vector3(-.12,-.005,-.12),Vector3(.24,.086,.24))
+const BAKED_BOUNDS:=AABB(Vector3(-.25,-.024,-.25),Vector3(.50,.115,.50))
 
-func set_running(active:bool,on_plate:bool) -> void:
+func set_running(active:bool,on_plate:bool,simulate:bool=true) -> void:
 	if not active:
 		if fill:fill.kill();fill=null
 		running=false
+		baked_plate=false
 		hide()
 		return
 	if not stream:_build()
 	var bottom:=PLATE_Y if on_plate else SINK_Y
 	stream.scale.y=OUTLET.y-bottom
-	impact.position.y=bottom+.001
+	jet_length=stream.scale.y*global_basis.y.length()
+	impact.position.y=bottom+.0018
 	impact.scale=Vector3(.73,1.,.73) if on_plate else Vector3.ONE
+	column.set_shader_parameter("fall_length",jet_length)
+	splash_material.set_shader_parameter("plate_contact",float(on_plate))
+	baked_plate=simulate and on_plate
+	if baked_plate and not baked_texture:
+		baked_texture=PLATE_BAKE.texture()
+		splash_material.set_shader_parameter("sph_paths",baked_texture)
+	impact.custom_aabb=BAKED_BOUNDS if baked_plate else SIMPLE_BOUNDS
+	splash_material.set_shader_parameter("baked_plate",baked_plate)
 	if running:return
 	running=true
 	show()
 	impact.hide()
+	splash_material.set_shader_parameter("wet_age",0.)
 	column.set_shader_parameter("progress",0.)
 	fill=create_tween()
-	fill.tween_method(_set_progress,0.,1.,.24)
+	var contact_time:float=(sqrt(.42*.42+19.62*jet_length)-.42)/9.81
+	fill.tween_method(_set_progress,0.,contact_time,contact_time)
 	fill.tween_callback(impact.show)
+	fill.tween_method(_set_wet_time,0.,.19,.19)
 
-func _set_progress(value:float) -> void:
-	column.set_shader_parameter("progress",value)
+func _set_progress(seconds:float) -> void:
+	column.set_shader_parameter("progress",clampf((.42*seconds+4.905*seconds*seconds)/jet_length,0.,1.))
+
+func _set_wet_time(seconds:float) -> void:
+	splash_material.set_shader_parameter("wet_age",seconds)
 
 func _vertex(s:SurfaceTool,row:int,side:int) -> void:
 	var u:=float(side)/SIDES
 	var v:=float(row)/SECTIONS
 	var a:=TAU*u
 	var normal:=Vector3(cos(a),0.,sin(a))
-	var radius:=lerpf(.0081,.0055,pow(v,.64))
+	var radius:=.0091
 	s.set_uv(Vector2(u,v))
 	s.set_normal(normal)
 	s.add_vertex(normal*radius+Vector3.DOWN*v)
@@ -60,10 +83,11 @@ func _build() -> void:
 	column.shader=preload("res://home/faucet_jet.gdshader")
 	stream=_mesh(s.commit(),column)
 	stream.position=OUTLET
-	impact=_mesh(_impact_mesh(),_impact_material())
+	splash_material=_impact_material()
+	impact=_mesh(_impact_mesh(),splash_material)
 	impact.position=Vector3(OUTLET.x,SINK_Y,OUTLET.z)
 	# The shader moves droplets outside their rest positions.
-	impact.custom_aabb=AABB(Vector3(-.12,-.005,-.12),Vector3(.24,.09,.24))
+	impact.custom_aabb=SIMPLE_BOUNDS
 
 func _mesh(mesh:Mesh,material:Material) -> MeshInstance3D:
 	var m:=MeshInstance3D.new()

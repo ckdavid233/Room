@@ -6,6 +6,8 @@ var port:Viewport
 var handle:RID
 var display:=false
 var path_moving:=false
+var tier:=1
+var fps_target_ms:=16.0
 var still:=1.
 var age:=0.
 var interval:=0.
@@ -50,6 +52,7 @@ static func qa_fixed_scale(args:PackedStringArray) -> float:
 func configure() -> void:
 	if not room:return
 	var q:int=room.quality_in_use
+	tier=q
 	port.use_taa=false
 	# Faster-Godot 4.6.4 FSR2 is stable with hybrid RT, but its history
 	# amplifies stochastic noise in full-path primary. Keep spatial scaling there.
@@ -58,7 +61,7 @@ func configure() -> void:
 	port.use_taa=q==0 or (q in [2,3] and room.s.temporal) or (q==1 and not room.s.temporal)
 	port.fsr_sharpness=.28 if room.s.temporal else .44
 	viewport_scale=room.resolution_ceiling
-	if q==1:viewport_scale=minf(viewport_scale,.86)
+	if q==1:viewport_scale=minf(viewport_scale,maxf(.6,viewport_scale*.88))
 	if fixed_scale>0.:viewport_scale=fixed_scale
 	port.scaling_3d_scale=viewport_scale
 	age=0.
@@ -67,8 +70,9 @@ func configure() -> void:
 	over_budget_for=0.
 	under_budget_for=0.
 	path_moving=false
-	still=1.
+	still=0.
 	last_cam=room.camera.global_transform
+	if q==2:apply_movement(true)
 
 func toggle() -> void:
 	display=not display
@@ -83,9 +87,8 @@ func apply_movement(moving:bool) -> void:
 	room.env.set("rtgi_max_bounces",2 if moving else 4)
 	room.env.set("rtgi_resolution_scale",.76 if moving else 1.)
 	room.env.set("rtgi_fpt_reference",not moving)
-	if fixed_scale<=0.:
-		viewport_scale=room.resolution_ceiling*(.85 if moving else 1.)
-		port.scaling_3d_scale=viewport_scale
+	# Keep the main presentation buffers: reallocating them on each short
+	# walk/stop loses history and is often worse than the saved GPU work.
 
 func _process(dt:float) -> void:
 	if not room or not room.ready_for_play or dt<=0.:return
@@ -93,12 +96,14 @@ func _process(dt:float) -> void:
 	var moved:=view.origin.distance_squared_to(last_cam.origin)>.000032 or view.basis.z.dot(last_cam.basis.z)<.999984
 	last_cam=view
 	var navigating:bool=room.mode in ["play","photo"] and not room.in_transition and not room.saving_photo
-	if navigating and room.quality_in_use==2:
-		still=0. if moved else minf(2.,still+dt)
-		if moved or still>.64:apply_movement(moved)
-	elif path_moving and room.quality_in_use==2:apply_movement(false)
-	if not display and (not navigating or room.quality_in_use not in [1,3]):return
-	if port.disable_3d:return
+	if room.quality_in_use==2:
+		# Exhaustive still reference is an intentional photo-mode feature,
+		# never something that starts when a walking player briefly stops.
+		var composing:bool=navigating and room.mode=="photo"
+		still=minf(3.,still+dt) if composing and not moved else 0.
+		apply_movement(still<1.15)
+	var adapt:bool=room.quality_in_use in [0,1,3] and not room.in_transition and not room.saving_photo
+	if port.disable_3d or (not display and not adapt):return
 	gpu=RenderingServer.viewport_get_measured_render_time_gpu(handle)
 	cpu=RenderingServer.viewport_get_measured_render_time_cpu(handle)
 	if display:
@@ -116,7 +121,7 @@ func _process(dt:float) -> void:
 			triangles=RenderingServer.viewport_get_render_info(handle,RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE,RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
 			device_mb=RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)/1048576.
 			room.hud.queue_redraw()
-	if not navigating or room.quality_in_use not in [1,3] or fixed_scale>0.:return
+	if not adapt or fixed_scale>0.:return
 	select_scale(dt,gpu,room.quality_in_use==3,float(room.resolution_ceiling))
 
 func select_scale(dt:float,gpu_ms:float,fine:bool,ceiling:float) -> void:
@@ -131,20 +136,22 @@ func select_scale(dt:float,gpu_ms:float,fine:bool,ceiling:float) -> void:
 	var measured:=clampf(gpu_ms,3.,60.)
 	avg_gpu=measured if avg_gpu<.01 else lerpf(avg_gpu,measured,1.-exp(-dt*2.2))
 	interval+=dt
-	var target_ms:=26.5 if fine else 16.5
+	var target_ms:=26.5 if fine else fps_target_ms
 	over_budget_for=over_budget_for+dt if avg_gpu>target_ms*1.09 else 0.
 	under_budget_for=under_budget_for+dt if avg_gpu<target_ms*.84 else 0.
 	# Respond to sustained load earlier, not to individual frames. Require a
 	# longer stretch of spare headroom before raising resolution again.
-	var lower:=minf(ceiling,.65 if fine else .51)
+	var lower:=minf(ceiling,.65 if fine else (.68 if tier==0 else .51))
 	var proposal:=viewport_scale
-	if interval>=.85 and over_budget_for>=.45:
-		proposal=maxf(viewport_scale-.09,viewport_scale*sqrt(target_ms/avg_gpu))
-	elif interval>=2.55 and under_budget_for>=1.25:
-		proposal=minf(viewport_scale+.045,viewport_scale*sqrt(target_ms*.95/avg_gpu))
+	# Reallocating the 3D targets discards GPU history and can spike frame time.
+	# Downshift only for sustained load, with a much more patient recovery.
+	if interval>=1.45 and over_budget_for>=.55:
+		proposal=maxf(viewport_scale-.13,viewport_scale*sqrt(target_ms/avg_gpu))
+	elif interval>=4.5 and under_budget_for>=2.9:
+		proposal=minf(viewport_scale+.064,viewport_scale*sqrt(target_ms*.95/avg_gpu))
 	else:
 		return
-	var scale_:=clampf(snappedf(proposal,1./32.),lower,ceiling)
+	var scale_:=clampf(snappedf(proposal,1./16.),lower,ceiling)
 	if absf(scale_-viewport_scale)>.021:
 		viewport_scale=scale_
 		port.scaling_3d_scale=scale_
@@ -154,7 +161,7 @@ func select_scale(dt:float,gpu_ms:float,fine:bool,ceiling:float) -> void:
 
 func reconstruction_label() -> String:
 	if port.scaling_3d_mode==Viewport.SCALING_3D_MODE_FSR2:return "FSR 2"
-	if room.quality_in_use==0:return "TAA"
+	if room.quality_in_use==0:return "TAA" if viewport_scale>=.999 else "TAA + Scale"
 	return "TAA + FSR 1" if port.use_taa else "FSR 1"
 
 func draw(ui) -> void:

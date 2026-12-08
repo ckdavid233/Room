@@ -4,7 +4,7 @@
 
 ## 从 main 拉取并运行（Windows x64）
 
-**直接试玩：** 到 [v1.6.0 Windows 正式版](https://github.com/ckdavid233/Room/releases/tag/v1.6.0) 下载 `Afterlight-1.6.0-Windows-x64.zip`，完整解压后双击 `Afterlight.exe`。无需安装编辑器。不要误下载 GitHub 自动生成的 Source code 包。
+**直接游玩：** 到 [v1.6.0 Windows 正式版](https://github.com/ckdavid233/Room/releases/tag/v1.6.0) 下载 `Afterlight-1.6.0-Windows-x64.zip`，完整解压后双击 `Afterlight.exe`。无需安装编辑器。不要误下载 GitHub 自动生成的 Source code 包。
 
 `main` 是源代码；想编辑或自己构建时按下文操作。
 
@@ -16,14 +16,104 @@
 git clone --branch main https://github.com/ckdavid233/Room.git
 cd Room
 python tools/get_engine.py
-pwsh -NoProfile -File tools/build.ps1
+pwsh -NoProfile -File tools/build.ps1 -Compact
 .\Windows\Afterlight.exe
 ```
 
-- 构建会导入原生资源、做无窗口启动检查，再生成 `Windows/Afterlight.exe`。不必装 Blender、Node.js 或 npm 依赖；Godot 场景及运行时所需资产已经在 Git 中。
+- 构建会导入原生资源、做无窗口启动检查，再生成 `Windows/Afterlight.exe`。不必装 Blender、Node.js 或 npm 依赖；Godot 场景及运行时所需资产已经在 Git 中。 可省略 `-Compact` 生成标准导出；启用时，仅合并内容完全相同的室内贴图，并逐项验证游戏包。
 - **直接编辑运行：** 先完成 `python tools/get_engine.py`，打开 `%LOCALAPPDATA%\AfterlightTools\FasterGodot-4.6.4\Faster-Godot_v4.6.4_win64.exe`，在项目管理器导入 `native/project.godot`，导入完按 F5；也可执行 `& "$env:LOCALAPPDATA\AfterlightTools\FasterGodot-4.6.4\Faster-Godot_v4.6.4_win64.exe" --editor --path .\native`。不要用普通 Godot 替代来复现定制光追。
 - **下载报错：** 在上面的引擎发行页手动下载 `Faster-Godot_v4.6.4_win64.exe.zip` 和 `Faster-Godot_v4.6.4_export_templates.tpz` 到同一个引擎缓存目录，保持原文件名，再跑 `python tools/get_engine.py`。脚本会校验这两个压缩包并解包。缓存与项目分开；重复构建不重复下载已验证的文件。
 - **进游戏：** WASD 移动，鼠标看向物品，E 互动，F1 看全屋，F6 看当前步骤，Esc 暂停。不要只在卧室找内容：木移门通客厅和厨房，厨房旁是洗漱间，客厅玻璃门通阳台。
+
+## 按 Git 提交识别构建
+
+游戏版本号留给正式发版，日常开发不随每次修改递增。Windows 导出会把完整 Git 提交写入 `Windows/BUILD.json`，游戏设置页显示 10 位短号；如果构建范围内还有未提交改动，会明确标记「本地修改」。
+
+从已提交源码复现：`pwsh -NoProfile -File tools/build.ps1 -Compact -RequireCommitted`。该参数会拒绝有未提交源码的构建。仓库仅提交游戏源码、运行需要的资产和许可；安装包、外部草稿和本机存档不进入 Git。
+
+## 近期画面打磨（按提交追踪）
+
+- 林溪采用 [Pine Tree 01](https://polyhaven.com/a/pine_tree_01) 的松枝与树皮素材，以及有许可的旧木板贴图，不引入整棵超高面数树。溪水使用场景光和天空高光，浅水可读到河床，深水颜色更沉；瀑布与桥边泡沫仍可在实时游戏里复测。
+- 卧室和厨房分别校准木地板、台面、釉砖、金属反光和真实窗光，保留原交互与房间布局。
+- 在电脑中按 **N** 打开《夜班渡口》，出航后按 **C** 切换驾驶台视角，按 **L** 开关驾驶台仪表灯。目标泊位的引导灯在实景中随航段切换。
+
+## 1.11.0：客厅窗边与林溪小径样段
+
+- **客厅窗边**：校准木地板的镜面高光、皮革暗部和窗边布光。保留现有沙发、家具位置和交互；这轮不是整套屋子的美术重制。
+- **林溪小径**：从住宅出前门沿庭院石板路走，尽头矮墙附近找「林溪小径」木牌，准星对准按 **E**。可以实际走到溪边、木桥与木屋外。按 **Esc** 或对准返回木牌按 **E** 回到原来的庭院位置。森林样段不写入住宅坐标，不替代院子或种花玩法。
+- **美术资源**：使用 [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) 的地表颜色与法线，以及 [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01) 的溪岸扫描岩石，两者均为 Poly Haven CC0。参考的林溪社区渲染不是随贴图附带的游戏地图；本地场景为独立搭建。
+
+本地验证：
+
+```powershell
+pwsh -NoProfile -File tools/check_render.ps1 -Suite lounge
+pwsh -NoProfile -File tools/check_render.ps1 -Suite forest
+```
+
+## 1.10.0：能种能赏的庭院
+
+- **花圃**：从住宅出前门，沿石板路走到院子尽头，找矮墙边的木牌和三只陶盆。对着空盆按 **R** 选金盏花、蓝亚麻或白雏菊，按 **E** 播种；据此会出现新的 F6 操作提示。
+- **浇水与插花**：浇水壶在卧室移门外，按 **E** 拿取。一手持壶时，对着厨房水槽按 **F** 接水，到花盆前按 **F** 浇水；连下约 7 秒的雨也会浸湿露天花盆。发芽后继续游玩或睡觉换时段都能推进生长。花开后可留在盆里，或剪一枝放入旁边的花瓶，再播下一轮。花不会因不照看而枯死，进度和插花种类会保存。
+- **庭院细节**：增加不同的树冠轮廓、分层蕨叶、莎草和灌木，枝叶按各自的根部和叶尖摆动。旧花坛的石质平面改为石边围住的落叶土，雨天会变深，使用 [Forest Ground 01（Poly Haven，CC0）](https://polyhaven.com/a/forrest_ground_01) 的压缩贴图。
+- **小动物**：晴天留心长凳和墙头，麻雀会停落、张望，走近会飞走；铜色小蝶会在石边停顿后再次起飞。白天条件适合时才出现，不影响室内观鸟档案。
+
+本地回归：
+
+```powershell
+pwsh -NoProfile -File tools/check_render.ps1 -Suite garden
+pwsh -NoProfile -File tools/check_render.ps1 -Suite wildlife
+pwsh -NoProfile -File tools/check_render.ps1 -Suite courtyard -BotanicProof
+```
+
+## 1.9.0：归巢窗格、隔门唱机、庭院风动
+
+- **庭院小谜题「归巢窗格」**：从住宅入户门出去，沿石板路找右侧花坛旁的三格拨盘。先对准上面的题签按 **E** 读线索位置；找到札记后，回去用 **E / R** 正拨 / 反拨，再对准窗闩按 **E** 验证。错误不会清空拨盘，进度随原存档保存。可不做，不影响做饭与主流程。
+- **声音穿过门口**：播放卧室唱机，在门外同一个位置对比开关卧室门。开门仍能听到绕过门口的唱片，关门后会更轻、更闷。不影响雨声、其他音效和全局音量。
+- **树枝和叶尖分别受风**：前院的树在晴天轻摆，雨天阵风更强。固定根部，对枝梢和叶尖施加不同摆幅，不增加绘制批次或外部素材。
+- **游戏设置**：常用项直接显示；其余分为「画面细节」「操作与视角」「人物与环境」，每次只展开一组。在「人物与环境」里，「盘子水花」默认模拟，可即时切回经典；「人物」可选新版 Rocketbox，保存后下次启动生效。用于抓取的第一人称手没有更换。
+
+开源参考：[Cogito 的交互组件](https://github.com/melvspacestudio/cogito)、[GigaAudio 的声遮挡](https://github.com/Stuyk/GigaAudio-Godot)、[Kiln 的加权植被风动](https://github.com/jamespadgett/kiln-godot-shaders/blob/main/shaders/3d/foliage_wind.gdshader)。本轮实现没有把这些插件或素材整个导入。
+
+本地回归：
+
+```powershell
+pwsh -NoProfile -File tools/check_render.ps1 -Suite cipher
+pwsh -NoProfile -File tools/check_render.ps1 -Suite record_transmission
+pwsh -NoProfile -File tools/check_render.ps1 -Suite courtyard -WindProof
+pwsh -NoProfile -File tools/check_render.ps1 -Suite water
+```
+
+## 1.8.1：人物与盘子水花
+
+1.8.1 在 Windows 启动参数中提供可选效果；从 1.9.0 开始请在游戏设置里选择，不再需要额外入口。
+
+```powershell
+.\Windows\Afterlight.exe -- --rocketbox-resident --sph-water
+```
+
+- **人物**：采用 [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) 全身资产（MIT）。镜中人和低头看到的身体使用新模型，第一人称抓取用的手仍是原模型。
+- **盘子水花**：用 [SPlisHSPlasH](https://github.com/InteractiveComputerGraphics/SPlisHSPlasH) 模拟液滴撞上游戏里的实际盘面。运行时播放 22 条采样轨迹，不需要安装流体库。厨房水槽里有盘子且龙头打开才生效；不影响空水槽、淋浴和下雨。
+- **复现烘焙**：`python tools/bake_plate_spray.py scene --work <绝对临时目录>` 导出盘子场景。用 SPlisHSPlasH **3.0.0** 的 `splash --no-gui --no-initial-pause --stopAt 0.67 --output-dir <绝对临时目录>/plate-v2 <绝对临时目录>/RoomPlateJet.json` 导出 VTK，再用 `python tools/bake_plate_spray.py compact --work <绝对临时目录>` 生成 `faucet_plate_sph.gd`。打包或运行游戏不需要这一步。
+
+## 1.8.0：雨声、回声与帧时间
+
+- **先稳帧，再加细节。** 新存档从光栅档开始；已有画质选项保留。混合和精致光追仍可手动选。F3 显示帧时间；遇到卡顿时按 **Shift + F3**，像平时一样走 12 秒，再到 `%APPDATA%\AfterlightRoom` 找最新的 `帧时间-*.txt`。报告只保存在本机，不自动上传。
+- **水接触表面才溅开。** 水龙头开时先看到水束下落，碰到槽底或餐盘才出现水花；淋浴和前院雨滴也有各自的着地点。前院保留远景，改了近处枝叶、石缝、长凳和湿地面。
+- **重雕脸与四肢。** 调整下颌、眼眶、颧骨和鼻唇网格，保留原角色骨架；走路加入对侧摆臂、承重屈膝与脚跟到脚尖的过渡。
+- **夜间校验。** 卧室电脑按 E → Y → Enter。跑动积累回声，停步或按住 Shift 轻走可压低回声；后半段的追猎更紧。保留两条解锁路线和 Esc 随时退出，日间存档不受影响。
+
+## 1.7.0：走到门外
+
+- **东侧院子。** 从卧室穿过木移门到客厅，在靠厨房的东墙找出户门，靠近对准按 E。沿石路走到信箱，再按 E 取明信片；可原路走回。F1 地图第 22 个点能标记门，F6 在院子里提示方向。院子和住宅是同一个可步行场景，不是窗外背景。
+- **浴室镜子。** 矩形浴室镜和卧室拱镜现在共用一套实时反射。浴室不需要切入照镜模式；开镜前灯，直接站到镜子前就能看见人物和身后墙面。
+- **手与脚。** 缩小走路时不自然的脚距和外八；拿起、转动和放下物件时优先保持稳定接触。原有舒适设置保留。
+
+## 1.6.1：镜前、窗外和电脑街机
+
+- **早餐不再卡在 5/7。** 盛盘时白瓷盘回到岛台空位。备餐结束后，砧板不会挡住餐盘提示；旧存档中陷进砧板的早餐盘会在读档时回到岛台，不重置进度。
+- **脉冲方阵。** 在卧室电脑前按 E，桌面按 M 或点击游戏卡片，Enter 开始。WASD 移动，方向键或鼠标左键发射脉冲，Shift 冲刺，P 暂停。撑过五波几何机器人即可结算；Backspace 回电脑桌面，Esc 回房间。个人最高分保存在本机，不影响居家存档。
+- **镜前和窗外。** 镜前交互重新对齐站位，调整逆光下的人物可见度；玻璃门外保留远景，补上可随视点移动的庭院近景和绿植层次。
+- **体积。** 针对占用较大的室内贴图调整打包压缩，保留原纹理尺寸和光追选项。相同构建环境下，Windows 可执行文件从约 542 MiB 降为 494 MiB，核验过的标准 ZIP 从约 433 MiB 降为 382 MiB。
 
 ## 1.6.0：公寓的两面
 

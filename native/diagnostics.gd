@@ -70,6 +70,56 @@ func run(game) -> void:
 		get_tree().quit(0 if failed.is_empty() else 1)
 		return
 	var args:=OS.get_cmdline_user_args()
+	if args.has("--garden-check"):
+		await preload("res://home/garden_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--courtyard-cipher-check"):
+		await preload("res://home/courtyard_cipher_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--arcade-check"):
+		await preload("res://home/pulse_arcade_live_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--water-motion-check"):
+		await preload("res://home/water_motion_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	for entry: String in ["garden","wildlife"]:
+		if not args.has("--"+entry+"-check"):continue
+		var script_path: String="res://home/"+("garden_checks" if entry=="garden" else "outside_wildlife_checks")+".gd"
+		var suite: Script=load(script_path)
+		if not suite:
+			check(false,"could not load "+entry+" test")
+		else:
+			await suite.new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--forest-visit-check") or args.has("--lounge-finish-check") or args.has("--interior-materials-check"):
+		var file: String="res://forest/forest_visit_checks.gd" if args.has("--forest-visit-check") else "res://home/living_window_finish_checks.gd"
+		if args.has("--interior-materials-check"):file="res://home/interior_material_checks.gd"
+		var fixture: Script=load(file)
+		if fixture:await fixture.new().run(self,room)
+		else:check(false,"visual fixture not yet available")
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--courtyard-check"):
+		await preload("res://home/outside_entry_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--outdoors-check"):
+		await preload("res://atmosphere/exterior_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
 	if args.has("--radio-check"):
 		await preload("res://home/radio_repair_checks.gd").new().run(self,room)
 		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
@@ -205,6 +255,11 @@ func run(game) -> void:
 		return
 	if OS.get_cmdline_user_args().has("--tea-check"):
 		await preload("res://tea/tea_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if args.has("--record-transmission-check"):
+		await preload("res://audio/record_transmission_checks.gd").new().run(self,room)
 		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
 		get_tree().quit(0 if failed.is_empty() else 1)
 		return

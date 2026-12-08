@@ -62,7 +62,9 @@ for y in [1.295,2.608]:b(walnut,5.995,y,-5.54,1.35,.055,.195,.006)
 b(marble,5.995,1.283,-5.507,1.40,.044,.247,.007)
 for x in [5.391,5.987,6.598]:b(black,x,1.95,-5.57,.022,1.26,.051,.002)
 b(black,5.995,2.29,-5.57,1.22,.024,.046,.002)
-b(plaster,9.58,1.5,-1.20,.12,3.12,8.82)
+# The playable front entrance has a physical opening in the same rendered shell.
+for lo,hi in [(-5.61,-2.02),(-.82,3.21)]:b(plaster,9.58,1.5,(lo+hi)/2,.12,3.12,hi-lo)
+b(plaster,9.58,2.68,-1.42,.12,.84,1.20)
 b(ceiling,6.42,3.05,-1.19,6.39,.12,8.91)
 # South-facing recessed picture window with radiused oak sill and metal transoms.
 for x,w in [(3.715,.79),(9.015,1.01)]:b(plaster,x,1.50,3.21,w,3.06,.12)

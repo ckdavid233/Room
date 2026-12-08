@@ -7,6 +7,7 @@ const PAPER_TINT:=Color("#f0c79a")
 const PLAN_PAPER:=Color("#ead2a9")
 const COFFEE_PAGE:=16
 const BEDROOM_DOOR_PAGE:=20
+const COURTYARD_PAGE:=21
 const TOUR:=[
 	{"page":BEDROOM_DOOR_PAGE,"tab":"木移门","title":"推开卧室木门","summary":"从卧室走到客厅。这扇木移门通向屋里的其他房间，不是出户门。","steps":["WASD 走到标记附近。门合着时，对准把手按 E 拉开。","门已经开着？径直穿过去，别再按 E 把门关上。"],"arrival":"就在木移门旁。没开就对准把手按 E；开着就直接穿过。"},
 	{"page":14,"tab":"客厅","title":"先认识客厅","summary":"厨房在客厅另一头；靠玻璃的一侧通往阳台。客厅也可以坐一会儿，不用急着做任务。","steps":["对准沙发按 E 坐下，再按 E 起身。","茶几上按 E 拿调频旋钮；到窗边收音机前按 F 装回，E 开机，R 调频。"],"arrival":"到了客厅。茶几上有旋钮，收音机在电视柜旁靠窗。"},
@@ -43,6 +44,7 @@ const BOOK:=[
 	,["雨中的阳台","THE LOGGIA","推开客厅的玻璃门，可以走到木格栅下。雨天滑动玻璃上会留下水珠。",Vector3(6.31,1.14,3.16),["E 开关阳台门，WASD 自由出入","下雨时木地板变湿，开门能听清雨声","端着早餐盘到小桌旁按 T 坐下，R 享用"]]
 	,["住户簿","CIRCUIT MEMORIES","书桌电脑可保存两种布光。记录早餐、咖啡和烤梨的时间与口味。",Vector3(1.77,1.15,-2.47),["电脑桌面按 H，1～5 开关，R 调亮度","A / B 分别记下本刻灯光，Q / W 调出","离座后 F4 点测光，Shift+F4 定参照，1/2 对照"]]
 	,["卧室木移门","THE SLIDING DOOR","卧室右侧的木门通向客厅，不是出户门。穿过它就能去厨房、浴室和阳台。",Vector3(3.25,1.03,-1.145),["门合着时，对准把手按 E 拉开","已经打开就直接穿过门洞，进入客厅","去厨房或浴室可再用全屋图标记地点"]]
+	,["出门去院子","THE EAST COURTYARD","客厅靠厨房的东墙上有一扇通到院子的门。和阳台不同，这次能走到户外。",Vector3(9.13,1.04,-1.42),["走到东墙，对准门把手按 E","沿铺石的小径走到信箱，对准信箱按 E","原路走回同一扇门，不用切换场景"]]
 ]
 var room
 var whole:=true
@@ -275,7 +277,10 @@ func house_plan() -> void:
 	label(house_xy(6.00,4.27),"阳台",15)
 	label(house_xy(7.17,-3.2),"厨房",17)
 	label(house_xy(.79,-3.78),"浴室",15)
-	for i in [13,14,15,16,17,18,19,BEDROOM_DOOR_PAGE]:
+	if room.home.courtyard:
+		line(house_xy(9.52,-1.94),house_xy(9.52,-.90),PAPER,6.)
+	for i in [13,14,15,16,17,18,19,BEDROOM_DOOR_PAGE,COURTYARD_PAGE]:
+		if i==COURTYARD_PAGE and not room.home.courtyard:continue
 		var point:Vector3=BOOK[i][3]
 		var pt:=house_xy(point.x,point.z)
 		if i==17:pt+=Vector2(0,18)
@@ -284,6 +289,9 @@ func house_plan() -> void:
 		draw_string(room.hud.mono,pt+Vector2(-11,4),str(i+1),HORIZONTAL_ALIGNMENT_CENTER,22,11,Color.WHITE)
 		regions.append([Rect2(pt-Vector2(13,13),Vector2(26,26)),i])
 	var pos:Vector3=room.player.position
+	if room.home.courtyard and room.home.courtyard.contains(pos):
+		label(house_xy(6.85,-.57),"你在院子里 →",15,RED)
+		return
 	var here:=house_xy(pos.x,pos.z)
 	var front:=Vector2(-sin(room.yaw),-cos(room.yaw))
 	draw_colored_polygon(PackedVector2Array([here+front*8.,here-front*6.+front.orthogonal()*5.,here-front*6.-front.orthogonal()*5.]),RED)
@@ -297,6 +305,7 @@ func status() -> String:
 			return "现磨粉 %d 份  ·  已品尝 %d 杯"%[int(grinder.get("servings",0)),int(room.home.d.coffee.cups)]
 		17:return "烤箱 %d°C · 已享用 %d 枚烤梨"%[roundi(room.home.d.oven_state.temp),room.home.d.oven_state.baked]
 		18:return "阳台门已打开" if room.home.d.balcony else "阳台门已合上"
+		COURTYARD_PAGE:return "门外信箱已查过" if room.home.d.get("entry",{}).get("received",false) else "对准东墙出户门按 E"
 		BEDROOM_DOOR_PAGE:return "木移门已打开，可以穿过" if room.home.d.door else "木移门合着，靠近对准把手按 E"
 		19:return "住户簿已有 %d 条生活记录"%room.home.d.house_log.size()
 		15:return "花洒正在出水" if room.home.d.shower else "花洒已关闭"

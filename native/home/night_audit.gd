@@ -16,6 +16,8 @@ const WAYPOINTS:=[Vector3(8.30,.04,1.77),Vector3(8.29,.04,.13),
 	Vector3(7.40,.04,-2.36),Vector3(7.28,.04,-4.02),Vector3(6.46,.04,-4.18),
 	Vector3(4.19,.04,-4.09),Vector3(4.08,.04,-2.34),Vector3(4.41,.04,-1.19),
 	Vector3(3.49,.04,-1.17)]
+const ENTRY_POINTS:=[SHADOW_START,Vector3(8.30,.04,1.77),Vector3(8.29,.04,.13)]
+const ECHO_WARN:=.56
 const CLUES:=[
 	{"where":"卧室 · 枕边","at":Vector3(-1.08,1.12,-1.69),"note":"床头钟的秒针回了一格。它没有响。"},
 	{"where":"厨房 · 岛台","at":Vector3(5.24,1.12,-3.14),"note":"玻璃杯已干。值班簿却写着：水一直在流。"},
@@ -71,6 +73,18 @@ var manual_time:=0.
 var latch_handle:MeshInstance3D
 var relay_handle:MeshInstance3D
 var outline_font:=SystemFont.new()
+var echo_status:Label
+var echo:=0.
+var echo_hunt:=0.
+var echo_origin:=Vector3.ZERO
+var echo_armed:=true
+var quiet_stride:=false
+var entry_index:=-1
+var last_entry:=-1
+var wall_imprint:Node3D
+var imprint_ink:StandardMaterial3D
+var imprint_time:=0.
+const IMPRINT_AT:=Vector3(3.581,0.,-1.975)
 
 func setup(game) -> void:
 	room=game
@@ -96,6 +110,14 @@ func open() -> void:
 	pressure=0.
 	charge=1.
 	fallbacks=0
+	echo=0.
+	echo_hunt=0.
+	echo_armed=true
+	quiet_stride=false
+	imprint_time=0.
+	entry_index=randi_range(0,ENTRY_POINTS.size()-1)
+	if entry_index==last_entry:entry_index=(entry_index+1)%ENTRY_POINTS.size()
+	last_entry=entry_index
 	stalled_by_light=false
 	threat_delay=0.
 	plan_due=0.
@@ -166,6 +188,13 @@ func build_surface() -> void:
 	controls.offset_right=350.
 	controls.offset_top=-54.
 	controls.offset_bottom=-15.
+	echo_status=make_label(Vector2.ZERO,16,Color("#eee2ca"))
+	echo_status.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	echo_status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	echo_status.offset_left=-330.
+	echo_status.offset_right=330.
+	echo_status.offset_top=-86.
+	echo_status.offset_bottom=-55.
 	var cross:=make_label(Vector2.ZERO,17,Color("#eae1ca"))
 	cross.text="·"
 	cross.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -225,6 +254,7 @@ func build_scene() -> void:
 	for i in range(1,targets.size()):targets[i].hide()
 	build_breaker()
 	build_watcher()
+	build_imprint()
 	player=CharacterBody3D.new()
 	player.floor_snap_length=.12
 	player.collision_layer=2
@@ -351,6 +381,52 @@ func build_watcher() -> void:
 	stalk_audio.position.y=.15
 	threat.hide()
 
+func build_imprint() -> void:
+	wall_imprint=Node3D.new()
+	world.add_child(wall_imprint)
+	wall_imprint.position=IMPRINT_AT
+	imprint_ink=StandardMaterial3D.new()
+	imprint_ink.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	imprint_ink.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	imprint_ink.albedo_color=Color(.024,.016,.025,0.)
+	for piece in [[Vector3(0.,1.51,-.03),Vector3(.019,.24,.17),-.16],
+		[Vector3(0.,1.16,.01),Vector3(.019,.50,.25),.09],
+		[Vector3(0.,.84,.05),Vector3(.019,.74,.12),.12],
+		[Vector3(0.,.84,-.09),Vector3(.019,.74,.11),-.05]]:
+		var stain:=MeshInstance3D.new()
+		var shape:=SphereMesh.new()
+		shape.radial_segments=18
+		shape.rings=10
+		stain.mesh=shape
+		stain.material_override=imprint_ink
+		stain.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wall_imprint.add_child(stain)
+		stain.position=piece[0]
+		stain.scale=piece[1]
+		stain.rotation.x=piece[2]
+	wall_imprint.hide()
+
+func reveal_imprint() -> void:
+	imprint_time=5.4
+	wall_imprint.show()
+	var tick:=AudioStreamPlayer3D.new()
+	tick.stream=preload("res://clock/tick.ogg")
+	tick.pitch_scale=.72
+	tick.volume_db=-21.
+	tick.max_distance=4.5
+	world.add_child(tick)
+	tick.position=IMPRINT_AT+Vector3.UP*1.4
+	tick.finished.connect(tick.queue_free)
+	tick.play()
+
+func advance_imprint(dt:float) -> void:
+	if imprint_time<=0.:return
+	imprint_time=maxf(0.,imprint_time-dt)
+	var ink:=imprint_ink.albedo_color
+	ink.a=.88*smoothstep(0.,.85,5.4-imprint_time)*smoothstep(0.,1.35,imprint_time)
+	imprint_ink.albedo_color=ink
+	if imprint_time<=0.:wall_imprint.hide()
+
 func make_marker(at:Vector3,value:String,tint:Color) -> void:
 	var marker:=Label3D.new()
 	marker.text="〔 "+value+" 〕"
@@ -433,6 +509,7 @@ func _process(delta:float) -> void:
 		resize_view()
 		update_overlay()
 	if active and not focus_paused and is_instance_valid(emergency):
+		advance_imprint(delta)
 		var escaping:=escape_waiting()
 		var power:=1. if not found.has(1) else (.28 if escaping else (.63 if restored else .12))
 		for i in room_lights.size():
@@ -441,14 +518,15 @@ func _process(delta:float) -> void:
 		emergency.light_color=emergency.light_color.lerp(Color("#e37a5b") if escaping else Color("#ffb579"),minf(1.,delta*2.2))
 		lamp.light_energy=.72*lerpf(.33,1.,smoothstep(0.,.38,charge))
 		var tint:=wearing.color
-		tint.a=move_toward(tint.a,pressure*.37,delta*.55)
+		tint.a=move_toward(tint.a,maxf(pressure*.40,smoothstep(ECHO_WARN,1.,echo)*.23),delta*.55)
 		wearing.color=tint
 
 func advance_movement(local:Vector3,dt:float) -> void:
 	var prior:=player.position
 	var movement:=local.limit_length().rotated(Vector3.UP,yaw)
-	player.velocity.x=move_toward(player.velocity.x,movement.x*1.68,dt*11.)
-	player.velocity.z=move_toward(player.velocity.z,movement.z*1.68,dt*11.)
+	var pace:=.84 if quiet_stride else 1.68
+	player.velocity.x=move_toward(player.velocity.x,movement.x*pace,dt*11.)
+	player.velocity.z=move_toward(player.velocity.z,movement.z*pace,dt*11.)
 	player.velocity.y=-.15 if player.is_on_floor() else maxf(-9.,player.velocity.y-dt*9.8)
 	player.move_and_slide()
 	if not FloorPlan.contains(player.position,.075):
@@ -461,7 +539,9 @@ func advance_movement(local:Vector3,dt:float) -> void:
 func _physics_process(dt:float) -> void:
 	if not active or focus_paused:return
 	var local:=Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0.,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+	quiet_stride=Input.is_physical_key_pressed(KEY_SHIFT)
 	advance_movement(local,dt)
+	if found.has(1):advance_echo(dt,local.length_squared()>.001,quiet_stride)
 	advance_escape(dt)
 	advance_watcher(dt)
 
@@ -499,6 +579,25 @@ func route_to(target:Vector3) -> Vector3:
 
 func occupied_wing() -> bool:return player.position.x>3.34
 
+func advance_echo(dt:float,moving:bool,quiet:bool) -> void:
+	echo_hunt=maxf(0.,echo_hunt-dt)
+	if not occupied_wing():
+		echo=move_toward(echo,0.,dt*.90)
+		echo_hunt=0.
+	elif moving and not quiet:
+		var gain:=.34 if escape_waiting() else (.26 if restored else .22)
+		echo=minf(1.,echo+gain*dt)
+	else:
+		echo=maxf(0.,echo-dt*(.43 if quiet and moving else .69))
+	if echo<.31:echo_armed=true
+	if echo>=1. and echo_armed:
+		echo_armed=false
+		echo_hunt=5.5 if escape_waiting() else 4.5
+		echo_origin=player.position
+		plan_due=0.
+		# The returned knock comes from the apparition, not the player.
+		play_click(threat.position+Vector3.UP*.55,-12.,"drawer")
+
 func advance_watcher(dt:float) -> void:
 	if not found.has(1) or not threat.visible:return
 	threat_delay=maxf(0.,threat_delay-dt)
@@ -522,7 +621,13 @@ func advance_watcher(dt:float) -> void:
 		checkpoint()
 		return
 	if stalled_by_light:return
-	var target:Vector3=player.position if occupied_wing() else Vector3(3.70,.04,-1.17)
+	var target:=Vector3(3.70,.04,-1.17)
+	if occupied_wing():
+		var eyes:=threat.position+Vector3.UP*1.35
+		if echo_hunt>0. and not can_see(eyes,camera.global_position) and threat.position.distance_to(echo_origin)>1.35:
+			target=echo_origin
+		else:
+			target=player.position
 	plan_due-=dt
 	if plan_due<=0.:
 		threat_destination=route_to(target)
@@ -530,7 +635,8 @@ func advance_watcher(dt:float) -> void:
 	var travel:=threat_destination-threat.position
 	travel.y=0.
 	if travel.length()<.12:return
-	var pace:=1.31 if escape_waiting() else (1.22 if not restored else .95)
+	var pace:=1.45 if escape_waiting() else (1.24 if not restored else 1.10)
+	if echo_hunt>0.:pace+=.57 if escape_waiting() else .41
 	if not occupied_wing():pace=.82
 	var next:=threat.position+travel.limit_length(dt*pace)
 	var side:=travel.normalized().cross(Vector3.UP)*.17
@@ -543,7 +649,7 @@ func advance_watcher(dt:float) -> void:
 	threat.rotation.y=atan2(travel.x,travel.z)
 	step_due-=dt
 	if step_due<=0. and stalk_audio.stream and distance<7.:
-		step_due=.52 if escape_waiting() else .70
+		step_due=.38 if echo_hunt>0. else (.53 if escape_waiting() else .70)
 		stalk_audio.volume_db=lerpf(-26.,-18.,clampf(1.-distance/7.,0.,1.))
 		stalk_audio.pitch_scale=.79 if restored else .88
 		stalk_audio.play()
@@ -563,8 +669,8 @@ func play_click(at:Vector3,volume:float,kind:="switch") -> void:
 
 func stage_break() -> void:
 	restored=false
-	threat.position=SHADOW_START
-	threat_destination=SHADOW_START
+	threat.position=ENTRY_POINTS[maxi(0,entry_index)]
+	threat_destination=threat.position
 	threat.show()
 	threat_delay=1.4
 	plan_due=0.
@@ -610,7 +716,7 @@ func release_escape(path:String) -> void:
 	update_overlay()
 
 func second_watch() -> void:
-	history_text="门闩落下。守在门边扳开它，或绕回厨房拨继电器。"
+	history_text="门闩落下。走动的回声更强了。原地停一停，或压低脚步。"
 	threat_delay=maxf(threat_delay,1.35)
 	plan_due=0.
 	play_click(LATCH,-11.,"drawer")
@@ -631,6 +737,10 @@ func checkpoint() -> void:
 	yaw=camera.rotation.y
 	pitch=camera.rotation.x
 	pressure=.15
+	echo=0.
+	echo_hunt=0.
+	echo_armed=true
+	quiet_stride=false
 	charge=1.
 	lamp.show()
 	stalk_audio.stop()
@@ -684,6 +794,15 @@ func update_overlay() -> void:
 		elif pressure>.22:warning+=(" · 别被堵住" if escape_waiting() else " · 退回卧室")
 		elif charge<.28:warning+=" · 关灯回充"
 	report.text="点击游戏继续，Esc 返回电脑。" if focus_paused else history_text+warning
+	echo_status.visible=found.has(1) and not focus_paused
+	if echo_status.visible:
+		var level:=clampi(ceili(echo*5.),0,5)
+		var signal_text:="●".repeat(level)+"○".repeat(5-level)
+		if not occupied_wing() and not escape_waiting():echo_status.text="卧室安全   ·   回声 "+signal_text
+		elif echo_hunt>0.:echo_status.text="有人回应了  ·  离开刚才的位置"
+		elif echo>=ECHO_WARN:echo_status.text="脚步有回音  ·  停步或按住 Shift  "+signal_text
+		else:echo_status.text="回声 "+signal_text+"   ·   Shift 轻步"
+		echo_status.modulate=Color("#ffb69f") if echo_hunt>0. or echo>=ECHO_WARN else Color.WHITE
 	var selected:=pick_target()
 	var task:="对准目标后按 E"
 	match selected:
@@ -715,14 +834,15 @@ func interact() -> void:
 		threat_delay=2.35
 		pressure=maxf(0.,pressure-.24)
 		play_click(PANEL,-12.)
-		history_text="应急灯亮了，不是所有房间都恢复了。趁它停住，去查看客厅。"
+		reveal_imprint()
+		history_text="配电箱右边，灯亮之前没有这个影子。［墙里传出一声表针声］"
 	else:
 		found[idx]=true
 		history_text=str(CLUES[idx].note)
 		if idx==0:history_text+="  去厨房岛台核对水声。"
 		if idx==1:
 			stage_break()
-			history_text="电断了。门边有应急开关。手电能挡住它，卧室内可以暂避。"
+			history_text="电断了。门边有应急开关。手电能挡住它；脚步太响时停下或按住 Shift。"
 		if idx==2:second_watch()
 	update_overlay()
 

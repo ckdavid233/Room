@@ -3,13 +3,22 @@ const W:=.690
 const H:=1.470
 const DEPTH:=.014
 const LAYER:=1<<12
+# Matches the front face of the silver insert in tools/model_bath.py.
+const VANITY_CENTER:=Vector3(1.91,1.622,-3.0115)
+const VANITY_SIZE:=Vector2(.818,.852)
+const VANITY_BASIS:=Basis(Vector3.LEFT,Vector3.UP,Vector3.FORWARD)
 var room
 var resident=preload("res://mirror/resident.gd").new()
 var scene_copy=preload("res://mirror/reflection_world.gd").new()
 var gate:SubViewport
 var reflected:Camera3D
+var resident_bounce:OmniLight3D
 var silver:=ShaderMaterial.new()
 var surface:=MeshInstance3D.new()
+var vanity:=MeshInstance3D.new()
+var vanity_active:=false
+var finish_overlay:ColorRect
+var previous_vanity:=false
 var wipe:=Image.create_empty(192,410,false,Image.FORMAT_L8)
 var mask:ImageTexture
 var mist:=0.
@@ -76,6 +85,16 @@ func setup(game) -> void:
 	surface.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
 	surface.hide()
 	add_child(surface)
+	var rectangle:=QuadMesh.new()
+	rectangle.size=VANITY_SIZE
+	vanity.mesh=rectangle
+	vanity.layers=LAYER
+	vanity.material_override=pane
+	vanity.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vanity.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+	room.add_child(vanity)
+	vanity.global_transform=Transform3D(VANITY_BASIS,VANITY_CENTER)
+	vanity.hide()
 	add_child(resident)
 	resident.setup(room)
 	resident.hide()
@@ -99,10 +118,22 @@ func ensure_view() -> void:
 	reflected.current=true
 	reflected.keep_aspect=Camera3D.KEEP_HEIGHT
 	reflected.cull_mask=room.camera.cull_mask&~LAYER&~(1<<7)&~resident.FIRST_PERSON_LAYER|resident.LAYER
-	var finish:=ColorRect.new()
-	gate.add_child(finish)
-	finish.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	finish.material=silver
+	# A small return of the room's window light from the wall around the glass.
+	# The private raster world omits indirect RT lighting, so compensate only
+	# on the resident (the main camera and reflected room remain unchanged).
+	resident_bounce=OmniLight3D.new()
+	resident_bounce.light_cull_mask=resident.LAYER
+	resident_bounce.light_specular=.18
+	resident_bounce.light_color=Color(.97,.96,.92)
+	resident_bounce.omni_range=1.85
+	resident_bounce.omni_attenuation=1.35
+	resident_bounce.visible=false
+	gate.add_child(resident_bounce)
+	resident_bounce.global_position=to_global(Vector3(-.42,.54,.12))
+	finish_overlay=ColorRect.new()
+	gate.add_child(finish_overlay)
+	finish_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	finish_overlay.material=silver
 	surface.material_override.albedo_texture=gate.get_texture()
 
 func next_environment() -> void:
@@ -135,14 +166,19 @@ func redraw_interval(agile:bool,eye_moving:bool,distance_sq:float) -> float:
 
 func fit_buffer(cam:Camera3D,moving:bool) -> void:
 	if last_resize<.42:return
-	var top:=to_global(Vector3.UP*H*.481)
-	var bottom:=to_global(Vector3.DOWN*H*.481)
+	var size_:=pane_size()
+	var top:=optical_center()+Vector3.UP*size_.y*.481
+	var bottom:=optical_center()+Vector3.DOWN*size_.y*.481
 	if cam.is_position_behind(top) or cam.is_position_behind(bottom):return
 	var visual_height:=cam.unproject_position(top).distance_to(cam.unproject_position(bottom))
 	var near_work:bool=room.mode=="mirror"
-	var ceiling:= (1440 if near_work else 672) if room.quality_in_use==3 else (960 if near_work else 624)
+	var ceiling:= (1632 if near_work else 672) if room.quality_in_use==3 else (960 if near_work else 624)
 	if room.quality_in_use==0:ceiling=624 if near_work else 480
 	var factor:=1.13 if near_work else (.78 if moving else .96)
+	if vanity_active and room.quality_in_use>0 and cam.global_position.distance_squared_to(VANITY_CENTER)<1.44:
+		# Give a close face a little more detail without
+		# changing ordinary walking or the lowest render budget.
+		ceiling=maxi(ceiling,768)
 	match int(room.s.mirror_detail):
 		0:
 			ceiling=552
@@ -151,11 +187,26 @@ func fit_buffer(cam:Camera3D,moving:bool) -> void:
 			ceiling=(1728 if near_work else 1056) if room.quality_in_use>0 else 704
 			factor*=1.15
 	var height:=clampi(roundi(visual_height*factor/48.)*48,288,ceiling)
-	if absi(height-gate.size.y)<84:return
-	gate.size=Vector2i(roundi(height*W/H),height)
+	if previous_vanity==vanity_active and absi(height-gate.size.y)<84:return
+	gate.size=Vector2i(roundi(height*size_.x/size_.y),height)
 	last_resize=0.
 
 func center() -> Vector3:return to_global(Vector3(0,0,DEPTH))
+
+func pane_size() -> Vector2:return VANITY_SIZE if vanity_active else Vector2(W,H)
+
+func optical_center() -> Vector3:return VANITY_CENTER if vanity_active else center()
+
+func optical_basis() -> Basis:return VANITY_BASIS if vanity_active else global_basis
+
+func vanity_needed(cam:Camera3D) -> bool:
+	# The cabinet is mounted on the washroom side of a solid partition.
+	# A room bounds gate prevents a feed through that partition.
+	var p:=cam.global_position
+	if p.x<.47 or p.x>3.24 or p.z< -5.54 or p.z>VANITY_CENTER.z-.10:return false
+	for xy in [Vector2.ZERO,Vector2(-.46,-.45),Vector2(.46,-.45),Vector2(-.46,.45),Vector2(.46,.45)]:
+		if cam.is_position_in_frustum(VANITY_CENTER+Vector3(xy.x*VANITY_SIZE.x,xy.y*VANITY_SIZE.y,0.)):return true
+	return false
 
 func uv_for_ray(cam:Camera3D,p:Vector2) -> Vector2:
 	var origin:=cam.project_ray_origin(p)
@@ -182,25 +233,47 @@ func needed(cam:Camera3D) -> bool:
 
 func project(cam:Camera3D,moving:=false) -> void:
 	ensure_view()
+	if previous_vanity!=vanity_active:
+		last_resize=1.
+		surface.hide()
+		vanity.hide()
 	fit_buffer(cam,moving)
+	finish_overlay.visible=not vanity_active
 	scene_copy.sync()
 	next_environment()
-	var at:=center()
-	var n:=global_basis.z.normalized()
+	var dim:bool=room.s.hour>=3
+	resident_bounce.light_energy=(.31 if not dim else (.16 if room.s.lamp else .03))
+	resident_bounce.visible=room.mode=="mirror" and room.quality_in_use>0
+	if vanity_active:
+		# The practical is already reflected as a direct light. This small
+		# face-only wall bounce restores what the private raster pass omits.
+		var light_level:float=room.home.lighting.level.get("Vanity",0.)
+		resident_bounce.light_color=Color("#fff1df")
+		resident_bounce.light_energy=(.12 if dim else .22)+.32*light_level/3.
+		resident_bounce.visible=true
+		resident_bounce.global_position=VANITY_CENTER+Vector3(.22,.31,-.13)
+	else:
+		resident_bounce.light_color=Color(.97,.96,.92)
+		resident_bounce.global_position=to_global(Vector3(-.42,.54,.12))
+	var at:=optical_center()
+	var basis_:=optical_basis()
+	var n:=basis_.z.normalized()
 	var d:float=(cam.global_position-at).dot(n)
 	if d<.034:return
 	var image_eye:=cam.global_position-2.*d*n
-	var optical:=Basis(-global_basis.x,global_basis.y,-n).orthonormalized()
+	var optical:=Basis(-basis_.x,basis_.y,-n).orthonormalized()
 	# The physical glass is the near plane of the off-axis camera. Walls
 	# between the reflected eye and that plane are clipped by projection.
 	var near_:=d+.002
 	var magnify:=near_/d
 	var offset:=Vector2((at-image_eye).dot(optical.x),(at-image_eye).dot(optical.y))*magnify
-	if cam.global_position.distance_squared_to(previous_eye)>.00000016 or gate.size!=previous_size:
+	if cam.global_position.distance_squared_to(previous_eye)>.00000016 or gate.size!=previous_size or previous_vanity!=vanity_active:
 		reflected.global_transform=Transform3D(optical,image_eye)
-		reflected.set_frustum(H*magnify,offset,near_,d+29.)
+		reflected.set_frustum(pane_size().y*magnify,offset,near_,d+29.)
 	gate.render_target_update_mode=SubViewport.UPDATE_ONCE
-	surface.show()
+	surface.visible=not vanity_active
+	vanity.visible=vanity_active
+	previous_vanity=vanity_active
 	previous_eye=cam.global_position
 	previous_direction=cam.global_basis.z
 	previous_size=gate.size
@@ -219,14 +292,17 @@ func breathe() -> void:
 
 func open() -> void:
 	if room.mode!="play":return
+	vanity_active=false
 	old_pose=room.camera.transform
 	old_fov=room.camera.fov
 	room.set_mode("mirror")
 	room.hud.notice=""
 	var local:=to_local(old_pose.origin)
-	var glance:=Vector2(clampf(local.x,-.24,.24),clampf(local.y,-.16,.26))
+	# Walking up to a dressing mirror should leave room to see both shoulders.
+	# Keep a little approach-side bias rather than jumping to a fixed centre.
+	var glance:=Vector2(clampf(local.x*.63,-.13,.13),clampf(local.y,-.16,.26))
 	var eye:=to_global(Vector3(glance.x,glance.y,.61))
-	var near_pose:=Transform3D(Basis.IDENTITY,eye).looking_at(to_global(Vector3(glance.x,glance.y*.86,DEPTH)))
+	var near_pose:=Transform3D(Basis.IDENTITY,eye).looking_at(to_global(Vector3(glance.x*.45,glance.y*.86,DEPTH)))
 	stance=Vector3(eye.x,room.player.position.y,eye.z)+global_basis.z*.07
 	approach=create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	approach.tween_property(room.camera,"global_transform",near_pose,.29)
@@ -297,27 +373,31 @@ func _process(delta:float) -> void:
 		mist=maxf(0.,mist-delta*decay)
 		silver.set_shader_parameter("mist",mist)
 	var active_view:bool=not room.get_viewport().disable_3d and room.mode not in ["sleep","post_folio","post_read","harbour_ticket","lab","journal","ferry_notes","inspect","computer","tea"]
-	visible_to_eye=active_view and needed(room.camera)
+	vanity_active=active_view and room.mode!="mirror" and vanity_needed(room.camera)
+	visible_to_eye=active_view and (vanity_active or needed(room.camera))
 	var see_feet:bool=active_view and room.mode=="play" and room.pitch<-.59 and bool(room.s.hand)
 	if see_feet:resident.pose(delta)
 	resident.render_lower(see_feet)
 	if not visible_to_eye:
 		if gate:gate.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		# Retain the last frame through a small cadence interval, not while
+		# presenting a different mirror through a photo/panel transition.
+		if not active_view:vanity.hide()
 		timer=0.
 		return
 	var moved:=previous_eye.distance_squared_to(room.camera.global_position)>.000004
 	var turned:=previous_direction.dot(room.camera.global_basis.z)<.99972
 	var lighting_changes:bool=room.home.lighting.dirty>0.0
 	var agile:bool=moved or turned or writing or lighting_changes or resident.blink_phase>=0. or room.hands.engaged
-	var cadence:=redraw_interval(agile,moved or turned,room.camera.global_position.distance_squared_to(center()))
+	var cadence:=redraw_interval(agile,moved or turned,room.camera.global_position.distance_squared_to(optical_center()))
 	if room.s.mirror_detail==0:cadence*=1.60
-	if not gate:cadence=0.
+	if not gate or previous_vanity!=vanity_active:cadence=0.
 	if timer<cadence:return
 	ensure_view()
 	if room.entered:
 		resident.show()
 		if not see_feet:resident.pose(clampf(timer,delta,.19))
 		if resident.groom:
-			resident.groom.visible=room.mode=="mirror" or room.camera.global_position.distance_squared_to(center())<5.29
+			resident.groom.visible=room.mode=="mirror" or room.camera.global_position.distance_squared_to(optical_center())<5.29
 	timer=0.
 	project(room.camera,agile)

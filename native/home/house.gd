@@ -20,13 +20,14 @@ var kitchen=preload("res://home/breakfast.gd").new()
 var loggia=preload("res://home/loggia.gd").new()
 var household=preload("res://home/household.gd").new()
 var sofa_base:StaticBody3D
+var breakfast_board_hit:Area3D
 var tv=preload("res://home/television.gd").new()
 var frac:Dictionary={}
 var leaves:Dictionary={}
 var stalled:Dictionary={}
 var shower_sound:=AudioStreamPlayer3D.new()
 var washroom_life=preload("res://home/washroom_life.gd").new()
-var water:GPUParticles3D
+var water=preload("res://home/shower_motion.gd").new()
 var wetness:=0.
 var applied_wetness:=-1.
 var sit_tween:Tween
@@ -44,6 +45,9 @@ var steam:MeshInstance3D
 var cold_storage=preload("res://home/fridge_storage.gd").new()
 var herbs=preload("res://home/herb_care.gd").new()
 var radio_repair=preload("res://home/radio_repair.gd").new()
+var courtyard=preload("res://home/outside_entry.gd").new()
+var courtyard_cipher=preload("res://home/courtyard_cipher.gd").new()
+var garden=preload("res://home/garden.gd").new()
 func setup(game,prepared:PackedScene) -> void:
 	room=game
 	d=room.s.home
@@ -61,6 +65,8 @@ func setup(game,prepared:PackedScene) -> void:
 	for piece:MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):nodes[str(piece.name)]=piece
 	finishes.setup(model)
 	solid_furniture()
+	add_child(courtyard)
+	courtyard.setup(self)
 	var occlusion=preload("res://home/occlusion.gd").new()
 	add_child(occlusion)
 	occlusion.setup()
@@ -88,7 +94,13 @@ func setup(game,prepared:PackedScene) -> void:
 	herbs.setup(self)
 	add_child(radio_repair)
 	radio_repair.setup(self)
+	add_child(courtyard_cipher)
+	courtyard_cipher.setup(self)
+	add_child(garden)
+	garden.setup(self)
 	refresh_appliances()
+func walkable(at:Vector3,margin:=0.) -> bool:
+	return PLAN.contains(at,margin) or (courtyard!=null and courtyard.contains(at,margin))
 func item(key:String) -> MeshInstance3D:return nodes[key]
 func block(p:Vector3,size_:Vector3,key:="") -> StaticBody3D:
 	return room.make_block(p,size_,"home_"+key if key!="" else "")
@@ -106,7 +118,9 @@ func hit(p:Vector3,size_:Vector3,key:String) -> Area3D:
 func solid_furniture() -> void:
 	# Boundary of both rooms and separate floor-level and head-level clearances.
 	block(Vector3(6.42,1.49,-5.61),Vector3(6.38,3.1,.12))
-	block(Vector3(9.58,1.49,-1.20),Vector3(.12,3.1,8.84))
+	block(Vector3(9.58,1.49,-3.82),Vector3(.12,3.1,3.60))
+	block(Vector3(9.58,1.49,1.20),Vector3(.12,3.1,4.04))
+	block(Vector3(9.58,2.68,-1.42),Vector3(.12,.84,1.20))
 	for span in [Vector2(3.22,5.59),Vector2(7.04,9.62)]:
 		block(Vector3((span.x+span.y)*.5,1.49,3.21),Vector3(span.y-span.x,3.10,.12))
 	block(Vector3(6.315,2.67,3.21),Vector3(1.45,.89,.12))
@@ -160,7 +174,10 @@ func solid_furniture() -> void:
 		var rack:=block(Vector3(8.995,y,-5.135),Vector3(.68,.033,.61))
 		rack.set_meta("fridge_shelf",y)
 	hit(Vector3(8.97,1.20,-4.969),Vector3(.52,.17,.27),"eggs")
-	hit(Vector3(5.24,.996,-3.23),Vector3(.55,.15,.35),"board")
+	# The board is real support for loose props, not just a clickable volume.
+	var board_surface:=block(Vector3(5.23,.947,-3.23),Vector3(.51,.026,.31))
+	board_surface.rotation.y=.09
+	breakfast_board_hit=hit(Vector3(5.24,.996,-3.23),Vector3(.55,.15,.35),"board")
 	hit(Vector3(7.61,.981,-5.17),Vector3(.83,.17,.53),"hob")
 	hit(Vector3(6.046,1.02,-5.25),Vector3(.49,.52,.40),"tap")
 	hit(Vector3(.547,1.06,-5.11),Vector3(.22,.26,.37),"shower")
@@ -235,33 +252,7 @@ func play_loop(p:AudioStreamPlayer3D,on:bool) -> void:
 
 func make_shower() -> void:
 	loop_at(shower_sound,"shower",Vector3(.88,1.15,-5.10),-16.)
-	water=GPUParticles3D.new()
-	var spray:=ParticleProcessMaterial.new()
-	spray.emission_shape=ParticleProcessMaterial.EMISSION_SHAPE_RING
-	spray.emission_ring_axis=Vector3.UP
-	spray.emission_ring_radius=.088
-	spray.emission_ring_inner_radius=.014
-	spray.emission_ring_height=.006
-	spray.direction=Vector3.DOWN
-	spray.spread=4.0
-	spray.initial_velocity_min=2.4
-	spray.initial_velocity_max=3.2
-	spray.gravity=Vector3(0,-8.0,0)
-	var drop:=BoxMesh.new()
-	drop.size=Vector3(.0016,.066,.0016)
-	var sheen:=StandardMaterial3D.new()
-	sheen.albedo_color=Color("#bac9c5a0")
-	sheen.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	sheen.roughness=.14
-	drop.material=sheen
-	water.draw_pass_1=drop
-	water.process_material=spray
-	water.amount=290
-	water.lifetime=.48
-	water.visibility_aabb=AABB(Vector3(-.41,-2.15,-.41),Vector3(.82,2.23,.82))
-	water.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
-	water.position=Vector3(.867,2.121,-5.11)
 	steam=room.tea.steam(.69,1.06)
 	steam.reparent(self)
 	steam.position=Vector3(1.10,.82,-5.02)
@@ -278,6 +269,9 @@ func flip_pan() -> void:
 	pan_anim.tween_property(egg,"position:y",0.,.21)
 func prompt(action:String) -> String:
 	var key:=action.trim_prefix("home_")
+	if courtyard and key.begins_with("entry_"):return courtyard.prompt(key)
+	if key.begins_with("cipher_"):return courtyard_cipher.prompt(key)
+	if key.begins_with("garden_"):return garden.prompt(key)
 	if key.begins_with("light_"):
 		var k:=key.trim_prefix("light_")
 		return "E   %s%s     R   调光（%d / 3）"%["关闭" if d.circuits[k] else "打开",lighting.CIRCUITS[k][0],d.circuits[k]]
@@ -303,6 +297,15 @@ func prompt(action:String) -> String:
 	return ""
 func use(action:String,alternate:=false) -> void:
 	var key:=action.trim_prefix("home_")
+	if courtyard and key.begins_with("entry_"):
+		if not alternate:courtyard.use(key)
+		return
+	if key.begins_with("cipher_"):
+		courtyard_cipher.use(key,alternate)
+		return
+	if key.begins_with("garden_"):
+		garden.use(key,alternate)
+		return
 	if key.begins_with("light_"):
 		var rocker:=item("Rocker"+key.trim_prefix("light_"))
 		room.hands.touch_node(rocker,Vector3.ZERO,"press",.44)
@@ -413,6 +416,7 @@ func _process(dt:float) -> void:
 	if not room or not room.ready_for_play:return
 	lighting.tick(dt)
 	loggia.tick(dt)
+	if courtyard:courtyard.tick(dt)
 	var minute:=int(room.clockwork.minute)
 	if minute!=last_portal_minute:
 		last_portal_minute=minute

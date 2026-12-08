@@ -2,6 +2,16 @@ extends Node3D
 const LAYER:=1<<13
 const FIRST_PERSON_LAYER:=1<<14
 const BODY_SCENE:="res://mirror/resident.glb"
+const ROCKETBOX_SCENE:="res://mirror/rocketbox_male04.glb"
+var body_scene:=BODY_SCENE
+var rocketbox_shell:MeshInstance3D
+var rocketbox_blinks:Dictionary={}
+# Directions measured between front/rear sole vertex centroids of the
+# original skinned Boots GLB. The rig has no separate toe bone.
+const SOLE_AXIS:={"R":Vector3(.025516,0.,.151906),"L":Vector3(-.025516,0.,.151906)}
+# Rocketbox bind geometry is different: heel/toe centroids from each
+# half of the bottom WardrobeLower-Rocketbox shoe surface (Y < .047 m).
+const ROCKETBOX_SOLE_AXIS:={"R":Vector3(-.043240,0.,.178456),"L":Vector3(.043213,0.,.178456)}
 var room
 var skeleton:Skeleton3D
 var ids:Dictionary={}
@@ -25,29 +35,57 @@ var blink_due:=3.65
 var blink_phase:=-1.0
 var blink_amount:=0.0
 var groom:MeshInstance3D
+var glance_weight:=0.
+var glance_point:=Vector3.ZERO
 
 func setup(game) -> void:
 	room=game
+	if (room.s.rocketbox_avatar or "--rocketbox-resident" in OS.get_cmdline_user_args()) and ResourceLoader.exists(ROCKETBOX_SCENE):
+		body_scene=ROCKETBOX_SCENE
 	room.camera.cull_mask&=~LAYER
 	if DisplayServer.get_name()!="headless":
-		requested=ResourceLoader.load_threaded_request(BODY_SCENE)==OK
+		requested=ResourceLoader.load_threaded_request(body_scene)==OK
 
 func load_body() -> bool:
 	if avatar:return true
 	var packed:PackedScene
 	if requested:
-		var status:=ResourceLoader.load_threaded_get_status(BODY_SCENE)
+		var status:=ResourceLoader.load_threaded_get_status(body_scene)
 		if status==ResourceLoader.THREAD_LOAD_IN_PROGRESS:return false
 		requested=false
 		if status==ResourceLoader.THREAD_LOAD_LOADED:
-			packed=ResourceLoader.load_threaded_get(BODY_SCENE)
-	if not packed:packed=load(BODY_SCENE)
+			packed=ResourceLoader.load_threaded_get(body_scene)
+	if not packed:packed=load(body_scene)
 	if not packed:return false
 	avatar=packed.instantiate()
 	add_child(avatar)
 	for part:MeshInstance3D in avatar.find_children("*","MeshInstance3D",true,false):
 		part.layers=LAYER
 		part.gi_mode=GeometryInstance3D.GI_MODE_DISABLED
+		if str(part.name).begins_with("RocketboxShell"):
+			rocketbox_shell=part
+			for i in part.get_blend_shape_count():
+				var key:String=part.mesh.get_blend_shape_name(i)
+				if "EyeBlink" in key:rocketbox_blinks[key]=i
+			for j in part.mesh.get_surface_count():
+				var original:=part.get_active_material(j) as StandardMaterial3D
+				if original and original.resource_name.contains("opacity"):
+					var hair:=original.duplicate() as StandardMaterial3D
+					hair.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+					hair.alpha_scissor_threshold=.39
+					hair.cull_mode=BaseMaterial3D.CULL_DISABLED
+					hair.metallic_specular=.035
+					hair.roughness=.92
+					hair.roughness_texture=null
+					part.set_surface_override_material(j,hair)
+				elif original and original.resource_name.ends_with("_head"):
+					var face:=original.duplicate() as StandardMaterial3D
+					face.roughness_texture=null
+					face.roughness=.64
+					face.metallic_specular=.20
+					face.subsurf_scatter_enabled=true
+					face.subsurf_scatter_strength=.11
+					part.set_surface_override_material(j,face)
 		if str(part.name).begins_with("WardrobeLower"):
 			part.hide()
 			lower_meshes.append(part)
@@ -65,12 +103,20 @@ func load_body() -> bool:
 			else:
 				m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 				m.alpha_scissor_threshold=.36
+				if str(part.name).begins_with("Brows"):
+					m.metallic_specular=.22
 			part.material_override=m
+		elif str(part.name).begins_with("Eyes"):
+			var cornea:StandardMaterial3D=part.get_active_material(0).duplicate()
+			cornea.metallic_specular=.37
+			cornea.roughness=.36
+			cornea.clearcoat=.055
+			part.material_override=cornea
 		elif str(part.name).begins_with("ResidentSkin"):
 			var skin:StandardMaterial3D=part.get_active_material(0).duplicate()
-			skin.metallic_specular=.33
+			skin.metallic_specular=.25
 			skin.subsurf_scatter_enabled=true
-			skin.subsurf_scatter_strength=.14
+			skin.subsurf_scatter_strength=.19
 			part.material_override=skin
 	skeleton=avatar.find_children("*","Skeleton3D",true,false)[0]
 	for i in skeleton.get_bone_count():
@@ -123,16 +169,19 @@ func render_lower(want:bool) -> void:
 
 func _exit_tree() -> void:
 	if requested:
-		var status:=ResourceLoader.load_threaded_get_status(BODY_SCENE)
+		var status:=ResourceLoader.load_threaded_get_status(body_scene)
 		if status in [ResourceLoader.THREAD_LOAD_IN_PROGRESS,ResourceLoader.THREAD_LOAD_LOADED]:
-			ResourceLoader.load_threaded_get(BODY_SCENE)
+			ResourceLoader.load_threaded_get(body_scene)
 	for instance in lower_instances:RenderingServer.free_rid(instance)
 	lower_instances.clear()
 
-func rotate_rest(bone:String,axis:Vector3,a:float) -> void:
+func rotate_rest(bone:String,axis:Vector3,a:float,roll:=0.,yaw:=0.) -> void:
 	if not ids.has(bone):return
 	var binding:Quaternion=axes[bone]
-	skeleton.set_bone_pose_rotation(ids[bone],rests[bone]*binding.inverse()*Quaternion(axis,a)*binding)
+	var bend:=Quaternion(axis,a)
+	if absf(roll)>.001:bend=Quaternion(Vector3.BACK,roll)*bend
+	if absf(yaw)>.001:bend=Quaternion(Vector3.UP,yaw)*bend
+	skeleton.set_bone_pose_rotation(ids[bone],rests[bone]*binding.inverse()*bend*binding)
 
 func reach(bone:String,child_bone:String,direction:Vector3) -> void:
 	if not ids.has(bone) or not ids.has(child_bone):return
@@ -169,15 +218,18 @@ func set_orientation(name_:String,basis_:Basis) -> void:
 	var parent:=skeleton.get_bone_global_pose(skeleton.get_bone_parent(i)).basis
 	skeleton.set_bone_pose_rotation(i,(parent.inverse()*basis_).orthonormalized().get_rotation_quaternion())
 
-func fingers(side:String,pose_:String) -> void:
+func fingers(side:String,pose_:String,closure:=1.) -> void:
 	var palm:Basis=palms[side]
 	for digit in range(1,6):
 		for joint in range(1,4):
-			var bend:=.11
+			# Stagger each joint rather than curling all fingers as a comb.
+			var open_bend:float=[.125,.205,.12][joint-1]*(.72+.10*digit)
+			var bend:=open_bend
 			if pose_=="grip":bend=[.71,.94,.61][joint-1] if digit>1 else .24
 			elif pose_=="pinch":bend=.48 if digit<=2 else .35
-			elif pose_=="point":bend=0. if digit==2 else (.84 if digit>2 else .20)
-			rotate_rest("finger%d-%d_%s"%[digit,joint,side],palm.x,-bend)
+			elif pose_=="point":
+				bend=[.16,.29,.15][joint-1] if digit==1 else ([.045,.073,.043][joint-1] if digit==2 else [.73,1.04,.58][joint-1]*(.75+.055*digit))
+			rotate_rest("finger%d-%d_%s"%[digit,joint,side],palm.x,-lerpf(open_bend,bend,closure))
 
 func match_hand() -> void:
 	var hand=room.hands
@@ -186,7 +238,14 @@ func match_hand() -> void:
 	var pose_:Transform3D=skeleton.global_transform.affine_inverse()*hand.world_wrist
 	var wrist:="wrist_"+side
 	var elbow:="lowerarm01_"+side
-	solve_limb("upperarm01_"+side,elbow,wrist,pose_.origin,Vector3(.85 if hand.left else -.85,-1.,.24))
+	var upper:="upperarm01_"+side
+	var start:=skeleton.get_bone_global_pose(ids[upper]).origin
+	var reach_weight:=smoothstep(.28,.54,pose_.origin.distance_to(start))*smoothstep(.1,.75,float(hand.fade))
+	var signed_side:=-1. if hand.left else 1.
+	# Let the shoulder lead a long reach. The wrist still resolves to the
+	# same physical contact transform used in the first-person view.
+	rotate_rest("clavicle_"+side,Vector3.RIGHT,-.09*reach_weight,0.,signed_side*.18*reach_weight)
+	solve_limb(upper,elbow,wrist,pose_.origin,Vector3(.85 if hand.left else -.85,-1.,.24))
 	var palm:Basis=pose_.basis*wrist_binding[side]
 	var before:=skeleton.get_bone_global_pose(ids[wrist])
 	var axis:=(before.origin-skeleton.get_bone_global_pose(ids[elbow]).origin).normalized()
@@ -198,15 +257,18 @@ func match_hand() -> void:
 		var amount:=clampf(roll.get_axis().dot(axis)*roll.get_angle()*.39,-.50,.50)
 		set_orientation(auxiliary,Basis(axis,amount)*fore)
 	set_orientation(wrist,palm)
-	fingers(side,hand.grip_kind)
+	fingers(side,hand.grip_kind,smoothstep(.16,.78,float(hand.fade)))
 
 func mirror_eye_target() -> Vector3:
 	# The two eyes share the reflection of the player's optical centre.
 	# Targeting the glass itself would make a near mirror look cross-eyed.
 	var eye:Vector3=room.camera.global_position
-	var n:Vector3=room.mirror.global_basis.z.normalized()
-	var glass:Vector3=room.mirror.center()
+	var n:Vector3=room.mirror.optical_basis().z.normalized()
+	var glass:Vector3=room.mirror.optical_center()
 	return eye-n*(2.*n.dot(eye-glass))
+
+func mirror_focus_target() -> Vector3:
+	return mirror_eye_target().lerp(glance_point,.92*glance_weight)
 
 func settle_eye(eye:String,target:Vector3,dt:float) -> void:
 	var index:int=ids[eye]
@@ -250,8 +312,13 @@ func face_motion(dt:float,turn:float,look_pitch:float) -> void:
 	var saccade:=sin(floorf(idle*2.3)*2.39)*.019
 	# Eyelids track a fraction of the vertical gaze only while open.
 	var lid_follow:=clampf(-look_pitch,-.55,.55)*(1.-blink_amount)
-	var inspecting:bool=room.mode=="mirror"
-	var focal:=skeleton.to_local(mirror_eye_target()) if inspecting else Vector3.ZERO
+	var inspecting:bool=room.mode=="mirror" or (room.mirror.vanity_active and absf(turn)<.50)
+	# An idle face rests slightly inward of the fully open lid. Interpolate to
+	# the original closed pose for blinks rather than adding over-travel.
+	var engagement:=smoothstep(.02,.44,absf(look_pitch))*.018
+	var relaxed_upper:=.126-engagement+.008*sin(idle*1.04)
+	var relaxed_lower:=-.052+engagement*.4
+	var focal:=skeleton.to_local(mirror_focus_target()) if inspecting else Vector3.ZERO
 	for side in ["R","L"]:
 		var eye:String="eye_"+side
 		if not ids.has(eye):continue
@@ -263,27 +330,91 @@ func face_motion(dt:float,turn:float,look_pitch:float) -> void:
 			var rotation_:=skeleton.get_bone_pose_rotation(ids[eye])
 			var axis:Quaternion=axes[eye]
 			skeleton.set_bone_pose_rotation(ids[eye],rotation_*axis.inverse()*Quaternion(Vector3.RIGHT,-look_pitch*.095)*axis)
-		rotate_rest("orbicularis03_"+side,Vector3.RIGHT,.075+blink_amount*.52+lid_follow*.034)
-		rotate_rest("orbicularis04_"+side,Vector3.RIGHT,-.032-blink_amount*.33+lid_follow*.019)
+		var key:="AK_09_EyeBlinkLeft" if side=="L" else "AK_10_EyeBlinkRight"
+		if rocketbox_shell and rocketbox_blinks.has(key):
+			rocketbox_shell.set_blend_shape_value(rocketbox_blinks[key],lerpf(.09,1.,blink_amount))
+		else:
+			rotate_rest("orbicularis03_"+side,Vector3.RIGHT,lerpf(relaxed_upper,.595,blink_amount)+lid_follow*.046)
+			rotate_rest("orbicularis04_"+side,Vector3.RIGHT,lerpf(relaxed_lower,-.362,blink_amount)+lid_follow*.023)
+
+func stride_advance(cycle:float) -> float:
+	var support:=.60
+	var stride_length:=float(room.view_motion.STEP_LENGTH)*2.
+	if cycle<support:return (.5*support-cycle)*stride_length
+	var progress:=(cycle-support)/(1.-support)
+	return lerpf(-.5*support,.5*support,smoothstep(0.,1.,progress))*stride_length
 
 func planted_step(side:String,direction:Vector3,cycle:float) -> void:
 	var name_:="foot_"+side
 	var rest:=skeleton.get_bone_global_rest(ids[name_])
-	var stance:=.60
-	var advance:=0.
+	var support:=.60
+	var advance:=stride_advance(cycle)
 	var lift:=0.
-	if cycle<stance:
-		advance=(.5*stance-cycle)*1.22
+	var rock:=0.
+	if cycle<support:
+		# Roll down from the heel, support the body with a flat sole,
+		# then roll onto the toe before lifting.
+		rock=-.112*(1.-smoothstep(0.,.115,cycle))+.21*smoothstep(.425,support,cycle)
 	else:
-		var swing:=(cycle-stance)/(1.-stance)
-		advance=lerpf(-.5*stance,.5*stance,smoothstep(0.,1.,swing))*1.22
-		lift=sin(PI*swing)*.115
-	var step:=rest.origin+direction*advance*pace+Vector3.UP*lift*pace
-	step.x*=lerpf(.72,.88,pace)
-	step.y+=.355*crouch
+		var swing:=(cycle-support)/(1.-support)
+		lift=sin(PI*swing)*.104
+		rock=.21*(1.-smoothstep(0.,.59,swing))-.112*smoothstep(.52,1.,swing)
+	rock*=pace*(1.-.55*crouch)*maxf(.28,absf(direction.z))
+	var outer:=signf(rest.origin.x)
+	var foot_travel:=direction*advance*pace
+	# The original bind pose has roughly 44 cm between ankles. Author
+	# walking lanes independently instead of scaling that splayed bind pose.
+	var lane:=lerpf(.119,.104,pace)+.018*crouch
+	var step:=rest.origin+Vector3(0.,lift*pace,foot_travel.z)
+	step.x=outer*maxf(.061,lane+foot_travel.x*outer*.26)
+	# Preserve the lower contact edge while the sole rocks instead of
+	# rotating the shoe through the floor at toe-off.
+	step.y+=.355*crouch+maxf(0.,sin(rock))*.142+maxf(0.,-sin(rock))*.045
 	step.z+=.050*crouch
-	solve_limb("upperleg01_"+side,"lowerleg01_"+side,name_,step,Vector3(0.,.12,1.))
-	set_orientation(name_,Basis(Vector3.RIGHT,-lift*.8)*rest.basis)
+	var knee_axis:=Vector3(clampf(direction.x*.31,-.24,.24)+outer*.032,.12,1.)
+	solve_limb("upperleg01_"+side,"lowerleg01_"+side,name_,step,knee_axis)
+	var sole:=sole_axis(side)
+	var bind_heading:=atan2(sole.x,sole.z)
+	var travel_turn:=clampf(atan2(direction.x,maxf(.22,absf(direction.z))),-.20,.20)*pace
+	var desired_yaw:=outer*deg_to_rad(3.5)+travel_turn*.42
+	var foot_basis:=Basis(Vector3.UP,desired_yaw-bind_heading)*Basis(Vector3.RIGHT,rock)*rest.basis
+	set_orientation(name_,foot_basis)
+
+func swing_arm(side:String,cycle:float,direction:Vector3) -> void:
+	var side_mix:=smoothstep(.03,.74,pace)
+	if side_mix<.002:return
+	var outer:=-1. if side=="R" else 1.
+	# As the same-side leg advances, this shoulder swings back. The
+	# opposite arm naturally leads; the elbow flexes when moving forward.
+	var opposed:=clampf(-stride_advance(cycle)/.36,-1.,1.)
+	var forward_gain:=lerpf(.43,1.,absf(direction.z))
+	var upper:="upperarm01_"+side
+	var elbow:="lowerarm01_"+side
+	var wrist:="wrist_"+side
+	var start:=skeleton.get_bone_global_pose(ids[upper]).origin
+	var old:=skeleton.get_bone_global_pose(ids[wrist]).origin
+	var requested_offset:=Vector3(outer*(.072+.013*absf(opposed)),
+		-.436+.057*maxf(0.,opposed),
+		.028+.163*opposed*forward_gain)
+	var goal:=old.lerp(start+requested_offset,side_mix*(1.-.70*crouch))
+	solve_limb(upper,elbow,wrist,goal,Vector3(outer*.48,.08,-.84))
+	rotate_rest(wrist,Vector3.RIGHT,-.08*opposed*side_mix,0.,outer*.067*side_mix)
+
+func sole_axis(side:String) -> Vector3:
+	return ROCKETBOX_SOLE_AXIS[side] if rocketbox_shell else SOLE_AXIS[side]
+
+func sole_yaw_degrees(side:String) -> float:
+	var i:int=ids["foot_"+side]
+	var bind:=skeleton.get_bone_global_rest(i)
+	var current:=skeleton.get_bone_global_pose(i)
+	var source:=sole_axis(side)
+	var heading:=current.basis*(bind.basis.inverse()*source)
+	return rad_to_deg(atan2(heading.x,heading.z))
+
+func ankle_span() -> float:
+	var right:=skeleton.get_bone_global_pose(ids.foot_R).origin
+	var left_:=skeleton.get_bone_global_pose(ids.foot_L).origin
+	return absf(left_.x-right.x)
 
 func pose(dt:float) -> void:
 	if not load_body():return
@@ -316,17 +447,32 @@ func pose(dt:float) -> void:
 		travel_heading=travel_heading.lerp(travel.normalized(),1.-exp(-dt*14.))
 	elif pace<.01:
 		travel_heading=Vector3.ZERO
-	var wave:=sin(float(room.foot_phase))*pace
-	global_position=player+Vector3.UP*(-.011-.355*crouch+.012*absf(wave))
+	var phase:float=room.foot_phase
+	var wave:=sin(phase)*pace
+	var load_side:=-sin(phase)*pace*(1.-.72*crouch)
+	var support_drop:=-.032*pace*(.5+.5*cos(2.*phase-.46))
+	global_position=player+Vector3.UP*(-.011-.355*crouch)
 	global_rotation=Vector3(-PI*.48 if resting else 0.,body_yaw,0.)
 	var weight_shift:=(.22+.62*sin(idle*.61))*(1.-pace)*(1.-crouch)
-	skeleton.set_bone_pose_position(ids.root,pelvis_rest+Vector3(.016*weight_shift,0.,0.))
-	rotate_rest("spine03",Vector3.RIGHT,.15*crouch+.016*sin(idle*1.72))
-	rotate_rest("spine02",Vector3.UP,-.07*wave)
-	rotate_rest("spine01",Vector3.BACK,-.028*weight_shift)
-	rotate_rest("neck01",Vector3.UP,clampf(angle,-.6,.6)*.65)
-	var gaze_pitch:float=room.camera.rotation.x if room.mode=="mirror" else room.pitch
-	rotate_rest("head",Vector3.RIGHT,-clampf(gaze_pitch,-.83,.75)*.69+.010*sin(idle*.83))
+	skeleton.set_bone_pose_position(ids.root,pelvis_rest+Vector3(.016*weight_shift+.039*load_side,support_drop,0.))
+	rotate_rest("root",Vector3.UP,-.064*wave,.038*load_side)
+	rotate_rest("spine03",Vector3.RIGHT,.15*crouch+.016*sin(idle*1.72)+.026*pace)
+	rotate_rest("spine02",Vector3.UP,.112*wave)
+	rotate_rest("spine01",Vector3.BACK,-.028*weight_shift-.047*load_side)
+	var in_glass:bool=room.mode=="mirror"
+	var writing:bool=in_glass and room.mirror.finger is Vector3
+	if writing:glance_point=room.mirror.finger
+	glance_weight=lerpf(glance_weight,float(writing),1.-exp(-dt*(10.5 if writing else 8.8))) if in_glass else 0.
+	var head_yaw:=0.
+	var gaze_pitch:float=room.camera.rotation.x if in_glass else room.pitch
+	if glance_weight>.01:
+		var head_position:=skeleton.to_global(skeleton.get_bone_global_pose(ids.head).origin)
+		var offset:=global_basis.inverse()*(glance_point-head_position)
+		head_yaw=clampf(atan2(offset.x,maxf(.12,offset.z)),-.42,.42)*glance_weight
+		var hand_pitch:=atan2(offset.y,maxf(.12,Vector2(offset.x,offset.z).length()))
+		gaze_pitch=lerpf(gaze_pitch,clampf(hand_pitch,-.67,.60),glance_weight*.82)
+	rotate_rest("neck01",Vector3.UP,clampf(angle,-.6,.6)*.65+head_yaw*.27)
+	rotate_rest("head",Vector3.RIGHT,-clampf(gaze_pitch,-.83,.75)*.69+.010*sin(idle*.83),0.,head_yaw*.65)
 	face_motion(dt,angle,gaze_pitch)
 	var direction:=travel_heading.rotated(Vector3.UP,-body_yaw)
 	for side in ["R","L"]:
@@ -334,11 +480,17 @@ func pose(dt:float) -> void:
 		rotate_rest("upperleg01_"+side,Vector3.RIGHT,(-1.20 if seated else -.98)*crouch+s*wave*.51)
 		rotate_rest("lowerleg01_"+side,Vector3.RIGHT,(1.72 if seated else 1.85)*crouch+maxf(-s*wave,0.)*.51)
 		rotate_rest("foot_"+side,Vector3.RIGHT,-.81*crouch)
-		rotate_rest("upperarm01_"+side,Vector3.RIGHT,-s*wave*.39+.063*crouch+.015*sin(idle*1.31+s))
-		rotate_rest("lowerarm01_"+side,Vector3.RIGHT,-.07-.46*crouch)
+		# Keep resting fingers just clear of the coat, with slightly relaxed,
+		# asymmetric elbows. The active hand still solves to its physical target.
+		var hang:float=-s*(.046+.010*weight_shift*s)*(1.-.66*pace)*(1.-.82*crouch)
+		rotate_rest("clavicle_"+side,Vector3.RIGHT,.025*s*wave)
+		rotate_rest("upperarm01_"+side,Vector3.RIGHT,.063*crouch+.015*sin(idle*1.31+s),hang)
+		rotate_rest("lowerarm01_"+side,Vector3.RIGHT,-.093-.46*crouch-.018*s*(1.-pace))
 		rotate_rest("lowerarm02_"+side,Vector3.RIGHT,0.)
 		rotate_rest("wrist_"+side,Vector3.RIGHT,0.)
 		fingers(side,"")
 		if not seated and not resting:
-			planted_step(side,direction,fposmod(float(room.foot_phase)/TAU+(.5 if side=="L" else 0.),1.))
+			var cycle:=fposmod(phase/TAU+(.5 if side=="L" else 0.),1.)
+			planted_step(side,direction,cycle)
+			swing_arm(side,cycle,direction)
 	match_hand()

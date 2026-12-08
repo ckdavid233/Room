@@ -4,10 +4,10 @@ config_version=5
 [application]
 config/name="栖间 · Afterlight"
 config/name_localized={"en":"Afterlight","zh":"栖间 · Afterlight"}
-config/version="1.6.0"
 config/icon="res://icon.png"
 config/windows_native_icon="res://icon.ico"
 run/main_scene="res://room.tscn"
+config/version="1.11.0"
 config/features=PackedStringArray("4.6", "Forward Plus")
 config/use_custom_user_dir=true
 config/custom_user_dir_name="AfterlightRoom"

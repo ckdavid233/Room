@@ -244,8 +244,10 @@ func follow(camera:Camera3D,delta:float) -> void:
 		target.y=clampf(target.y,.11,2.87)
 		var barrier:=hand_ray(camera,reach,view_offset)
 		if not barrier.is_empty():target=barrier.position+barrier.normal*.075
-		var velocity:Vector3=((target-held.position)*12).limit_length(2.6)
-		held.linear_velocity=held.linear_velocity.lerp(velocity,1-exp(-24*delta))
+		# Slightly stiffer, time-based tracking: the item stays physical and
+		# collidable, but catches up promptly after a small camera move.
+		var velocity:Vector3=((target-held.position)*17.).limit_length(3.2)
+		held.linear_velocity=held.linear_velocity.lerp(velocity,1.-exp(-32.*delta))
 		if keep_rotation or mug:
 			var turn:Quaternion=(aim_rotation*held.global_basis.get_rotation_quaternion().inverse()).normalized()
 			if turn.w<0:turn=-turn

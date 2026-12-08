@@ -17,6 +17,7 @@ var earth:MeshInstance3D
 var stream:MeshInstance3D
 var sound:=AudioStreamPlayer3D.new()
 var effect:=""
+var pour_at:=Vector3.ZERO
 var elapsed:=0.
 var last_turn:=Quaternion.IDENTITY
 var last_day:=-2
@@ -184,22 +185,33 @@ func door_in_reach() -> bool:
 	var body:Variant=hit.get("collider")
 	return body!=null and body.get_meta("action","")=="home_balcony"
 
+func front_in_reach() -> bool:
+	if not holding() or home.courtyard.opened or absf(room.player.position.x-9.58)>1.9:return false
+	var hit:Dictionary=room.props.hand_ray(room.camera,1.86)
+	var body:Variant=hit.get("collider")
+	return body!=null and body.get_meta("action","")=="home_entry_door"
+
 func push_glass() -> bool:
-	if effect!="" or not door_in_reach():return false
-	home.use("home_balcony")
+	if effect!="":return false
+	if door_in_reach():home.use("home_balcony")
+	elif front_in_reach():home.use("home_entry_door")
+	else:return false
 	return true
 
 func held_hint() -> String:
 	if not holding():return ""
 	if effect!="":return "水正在流动   /   E 放手"
 	if door_in_reach():return "E   用空着的手推开阳台玻璃门"
+	if front_in_reach():return "E   用空着的手推开前院门"
+	var pot:int=home.garden.focused(self)
+	if pot>=0:return home.garden.held_prompt(pot,int(data.water))
 	match station():
 		"fill":return "F   在厨房水槽接水" if int(data.water)<CAPACITY else "浇水壶已装满"
 		"plant":
 			if int(data.watered_day)==int(room.s.day):return "土还湿，不用再浇"
 			return "F   给香草浇水" if int(data.water)>0 else "浇水壶空了 · 去厨房水槽接水"
 		"return":return "F   将浇水壶放回木架"
-	return "浇水壶 %d/%d   ·   %s   /   E 放下"%[int(data.water),CAPACITY,"去阳台浇香草" if int(data.water)>0 else "在厨房水槽接水"]
+	return "浇水壶 %d/%d   ·   %s   /   E 放下"%[int(data.water),CAPACITY,"去前院花圃或阳台香草" if int(data.water)>0 else "在厨房水槽接水"]
 
 func use(key:String) -> void:
 	if key=="herb_can":
@@ -214,13 +226,24 @@ func use(key:String) -> void:
 func use_held() -> bool:
 	if not holding():return false
 	if effect!="":return true
+	var garden_pot:int=home.garden.focused(self)
+	if garden_pot>=0:
+		if home.garden.stage(garden_pot)!=1:room.hud.tell("这盆暂不用浇。")
+		elif int(data.water)<=0:room.hud.tell("壶里没水了，回厨房接一点。")
+		else:
+			data.water=int(data.water)-1
+			home.garden.wet(garden_pot)
+			start_effect("garden",home.garden.soil_at(garden_pot))
+			refresh()
+			room.hud.tell("水渗进陶盆了。过会儿回来看看新芽。")
+		return true
 	match station():
 		"fill":
 			if int(data.water)>=CAPACITY:room.hud.tell("壶已经装满。")
 			else:
 				data.water=CAPACITY
 				start_effect("fill")
-				room.hud.tell("接满了。推开客厅玻璃门，到阳台左侧给香草浇水。")
+				room.hud.tell("接满了。可以浇前院陶盆或阳台左侧的香草。")
 		"plant":
 			if int(data.watered_day)==int(room.s.day):
 				room.hud.tell("土还湿，今天不用再浇。")
@@ -241,12 +264,13 @@ func use_held() -> bool:
 	room.save_game()
 	return true
 
-func start_effect(which:String) -> void:
+func start_effect(which:String,target:=Vector3.ZERO) -> void:
 	effect=which
 	elapsed=0.
 	last_turn=room.props.aim_rotation
-	sound.position=FILL if which=="fill" else POT+Vector3.UP*.29
-	home.play_loop(sound,which=="plant" or not bool(home.d.tap))
+	pour_at=target if which=="garden" else POT+Vector3.UP*.284
+	sound.position=FILL if which=="fill" else pour_at
+	home.play_loop(sound,which!="fill" or not bool(home.d.tap))
 	set_process(true)
 
 func _process(dt:float) -> void:
@@ -258,9 +282,9 @@ func _process(dt:float) -> void:
 		stop_effect()
 		return
 	var f:=smoothstep(0.,.22,elapsed)*(1.-smoothstep(.71,.94,elapsed))
-	if effect=="plant":
+	if effect in ["plant","garden"]:
 		room.props.aim_rotation=last_turn*Quaternion(Vector3.BACK,-.83*f)
-		line_water(can.to_global(SPOUT),POT+Vector3.UP*.284)
+		line_water(can.to_global(SPOUT),pour_at)
 	elif not bool(home.d.tap):
 		line_water(FILL+Vector3(0,.29,-.019),can.to_global(Vector3(0,.092,0)))
 

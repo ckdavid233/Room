@@ -1,5 +1,6 @@
 extends Node3D
 var room
+var courtyard: Node3D
 var branches:Array[Node3D]=[]
 var blades:Array[MeshInstance3D]=[]
 var clock:=0.
@@ -9,6 +10,9 @@ var shade:=1.
 
 func setup(game) -> void:
 	room=game
+	courtyard=preload("res://atmosphere/exterior.gd").new()
+	add_child(courtyard)
+	courtyard.setup()
 	var crown:=preload("res://atmosphere/birch.glb").instantiate()
 	add_child(crown)
 	for prefix in ["EastBirch","HighBirch"]:
@@ -42,3 +46,4 @@ func _process(delta:float) -> void:
 	var cloud:=smoothstep(.16,.86,.55*sin(clock*.054)+.45*sin(clock*.091+.90))
 	shade=1.-cloud*lerpf(.15,.055,wet)
 	if not room.atelier.session_lit:room.sun.light_energy=daylight*shade
+	courtyard.sync_light((.045 if room.s.hour==3 else clampf(.55+.26*daylight, .55, 1.))*lerpf(1.,.78,wet))

@@ -6,6 +6,7 @@ var home
 var ledger=preload("res://home/ledger.gd").new()
 var sofa:Node3D
 var sofa_textiles:Node3D
+var lounge_finish=preload("res://home/living_window_finish.gd").new()
 var plate:RigidBody3D
 var pears:Array[RigidBody3D]=[]
 var oven=preload("res://home/oven.gd").new()
@@ -24,6 +25,8 @@ func setup(h) -> void:
 	sofa=place(preload("res://home/scans/settee.glb"),Vector3(4.77,.009,1.20),PI*.5)
 	sofa_textiles=place(preload("res://home/settee-textiles.glb"),Vector3.ZERO)
 	fit_sofa()
+	add_child(lounge_finish)
+	lounge_finish.setup(home,sofa_textiles,sofa)
 	home.hit(Vector3(3.55,.85,.47),Vector3(.31,.12,.38),"swatches")
 	place(preload("res://home/scans/plant.glb"),Vector3(8.59,.004,3.59),2.1)
 	home.block(Vector3(8.59,.16,3.59),Vector3(.31,.32,.31))
@@ -60,6 +63,7 @@ func setup(h) -> void:
 		mesh.reparent(plate,false)
 		mesh.position=Vector3.ZERO
 	if d.stage=="sink":dock(BASIN)
+	else:recover_buried_breakfast()
 	var kettle:=place(preload("res://home/scans/kettle.glb"),coffee.DOCK)
 	add_child(coffee)
 	coffee.setup(home,kettle)
@@ -111,6 +115,13 @@ func dock(at:Vector3) -> void:
 	PhysicsServer3D.body_set_state(plate.get_rid(),PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY,Vector3.ZERO)
 	PhysicsServer3D.body_set_state(plate.get_rid(),PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY,Vector3.ZERO)
 	plate.reset_physics_interpolation()
+func recover_buried_breakfast() -> bool:
+	# Older saves can have a loaded plate below the cutting board's top.
+	if not home.d.stage in ["served","dish"]:return false
+	var at:=plate.global_position
+	if absf(at.x-5.23)>.35 or absf(at.z+3.23)>.27 or at.y<.91 or at.y>=.97:return false
+	dock(P)
+	return true
 func holding_plate() -> bool:return plate!=null and home.room.props.held==plate
 func aim_sink() -> bool:
 	var cam:Camera3D=home.room.camera
