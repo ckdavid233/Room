@@ -10,7 +10,7 @@ LICENSES = (
     'Engine.txt', 'Furnishings.txt', 'Hand.txt', 'Household.txt', 'MaShanZheng-OFL.txt',
     'Resident.txt', 'Surfaces.txt', 'Textures.txt', 'WorkLight.txt',
 )
-HELP = '''栖间 · Afterlight {version} | Windows x64 试玩版
+HELP = '''栖间 · Afterlight {version} | Windows x64 正式版
 
 1. 解压整个压缩包。不要在压缩工具的预览窗口里直接运行游戏。
 2. 双击 Afterlight.exe。首次启动会布置资源，请等主菜单出现。

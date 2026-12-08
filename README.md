@@ -4,7 +4,7 @@
 
 ## 从 main 拉取并运行（Windows x64）
 
-**直接试玩：** 到 [v1.6.0 Windows 试玩版](https://github.com/ckdavid233/Room/releases/tag/v1.6.0) 下载 `Afterlight-1.6.0-Windows-x64.zip`，完整解压后双击 `Afterlight.exe`。无需安装编辑器。不要误下载 GitHub 自动生成的 Source code 包。
+**直接试玩：** 到 [v1.6.0 Windows 正式版](https://github.com/ckdavid233/Room/releases/tag/v1.6.0) 下载 `Afterlight-1.6.0-Windows-x64.zip`，完整解压后双击 `Afterlight.exe`。无需安装编辑器。不要误下载 GitHub 自动生成的 Source code 包。
 
 `main` 是源代码；想编辑或自己构建时按下文操作。
 
