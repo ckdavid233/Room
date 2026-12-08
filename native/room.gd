@@ -52,6 +52,7 @@ var head_height:=1.58
 var lean:=Vector3.ZERO
 var foot_distance:=0.0
 var foot_phase:=0.0
+var view_motion=preload("res://camera/locomotion.gd").new()
 var foot_index:=0
 var tick_hud:=0.0
 var autosave:=0.0
@@ -101,9 +102,18 @@ var shade=preload("res://atmosphere/venetian.gd").new()
 var rolls=preload("res://silver/rolls.gd").new()
 var spotmeter=preload("res://home/spotmeter.gd").new()
 var home=preload("res://home/house.gd").new()
+var hand_grinder=preload("res://home/hand_grinder.gd").new()
+var night_audit=preload("res://home/night_audit.gd").new()
+var diy_corner=preload("res://home/diy_corner.gd").new()
 var quiet_walk:=false
 var capsule:CollisionShape3D
 var head_check:=SphereShape3D.new()
+const BEDROOM_SCENE := "res://assets/room.glb"
+const HOUSE_SCENE := "res://home/house.glb"
+var load_status:="正在准备房间…"
+var load_failed:=false
+var booting:=false
+
 
 func _ready() -> void:
 	state.restore()
@@ -114,9 +124,71 @@ func _ready() -> void:
 	layer.add_child(hud)
 	hud.room=self
 	hud.chosen.connect(command)
+
+	await boot_room()
+
+func set_load_status(value:String) -> void:
+	if load_status==value:return
+	load_status=value
+	hud.queue_redraw()
+
+func boot_error(message:String) -> void:
+	booting=false
+	load_failed=true
+	set_load_status(message+"   R 重试")
+	push_error("AFTERLIGHT BOOT: "+message)
+	if OS.get_cmdline_user_args().has("--startup-check"):get_tree().quit(1)
+
+func load_room_scenes() -> Array:
+	var paths:=[BEDROOM_SCENE,HOUSE_SCENE]
+	for path:String in paths:
+		var result:=ResourceLoader.load_threaded_request(path,"PackedScene",false)
+		var prior:=ResourceLoader.load_threaded_get_status(path)
+		if result!=OK and prior not in [ResourceLoader.THREAD_LOAD_IN_PROGRESS,ResourceLoader.THREAD_LOAD_LOADED]:return []
+	var deadline:=Time.get_ticks_msec()+30000
+	while Time.get_ticks_msec()<deadline:
+		var done:=0
+		var total:=0.0
+		for path:String in paths:
+			var progress:Array=[]
+			var status:=ResourceLoader.load_threaded_get_status(path,progress)
+			if status in [ResourceLoader.THREAD_LOAD_INVALID_RESOURCE,ResourceLoader.THREAD_LOAD_FAILED]:return []
+			if status==ResourceLoader.THREAD_LOAD_LOADED:
+				done+=1
+				total+=1.0
+			elif not progress.is_empty():
+				total+=clampf(float(progress[0]),0.0,1.0)
+		if done==paths.size():
+			var rooms:Array=[]
+			for path:String in paths:
+				var resource:=ResourceLoader.load_threaded_get(path)
+				if not resource is PackedScene:return []
+				rooms.append(resource)
+			return rooms
+		set_load_status("正在读取场景… %d%%"%mini(94,roundi(total/paths.size()*94.)))
+		await get_tree().process_frame
+	return []
+
+func boot_room() -> void:
+	if booting or ready_for_play:return
+	booting=true
+	load_failed=false
+	var boot_begin:=Time.get_ticks_msec()
+	set_load_status("正在读取场景…")
 	await get_tree().process_frame
-	meta=JSON.parse_string(FileAccess.get_file_as_string("res://assets/room_meta.json"))
-	room_model=load("res://assets/room.glb").instantiate()
+	var rooms:Array=await load_room_scenes()
+	if rooms.size()!=2:
+		boot_error("房间资源未能载入。")
+		return
+	var resource_ms:=Time.get_ticks_msec()-boot_begin
+	var manifest:Variant=JSON.parse_string(FileAccess.get_file_as_string("res://assets/room_meta.json"))
+	if not manifest is Dictionary:
+		boot_error("房间数据不可读。")
+		return
+	meta=manifest
+	set_load_status("正在布置卧室…")
+	await get_tree().process_frame
+	room_model=rooms[0].instantiate()
 	add_child(room_model)
 	add_child(finish)
 	finish.setup(room_model,meta)
@@ -174,8 +246,18 @@ func _ready() -> void:
 	tea.setup(self)
 	add_child(post)
 	post.setup(self)
+	set_load_status("正在布置客厅与厨房…")
+	await get_tree().process_frame
 	add_child(home)
-	home.setup(self)
+	home.setup(self,rooms[1])
+	add_child(hand_grinder)
+	hand_grinder.setup(self)
+	add_child(diy_corner)
+	diy_corner.setup(self)
+	add_child(night_audit)
+	night_audit.setup(self)
+	set_load_status("正在检查门窗与照明…")
+	await get_tree().process_frame
 	add_child(spotmeter)
 	spotmeter.setup(self)
 	add_child(task_light)
@@ -203,10 +285,14 @@ func _ready() -> void:
 	setup_reflection()
 	photo_count=state.photo_files().size()
 	ready_for_play=true
+	booting=false
+	print("AFTERLIGHT BOOT | asset_ms=",resource_ms," total_ms=",Time.get_ticks_msec()-boot_begin)
 	get_viewport().size_changed.connect(configure_quality)
 	hud.queue_redraw()
 	print("AFTERLIGHT READY | ",gpu_name," | ",render_label())
-	if OS.get_cmdline_user_args().has("--qa") and not OS.get_cmdline_user_args().has("--study"):
+	if OS.get_cmdline_user_args().has("--startup-check"):
+		get_tree().quit()
+	elif OS.get_cmdline_user_args().has("--qa") and not OS.get_cmdline_user_args().has("--study"):
 		run_diagnostics.call_deferred()
 
 func vec(value:Array) -> Vector3:
@@ -502,6 +588,7 @@ func setup_computer() -> void:
 	m.uv1_offset=Vector3(0,1,0)
 	m.cull_mode=BaseMaterial3D.CULL_DISABLED
 	screen.material_override=m
+	terminal.night_audit_requested.connect(night_audit.open)
 	terminal.solved.connect(func():
 		s.terminal_solved=true
 		sfx("confirm")
@@ -559,11 +646,13 @@ func sfx(id:String, at:Variant=null,volume:=0.) -> void:
 	output.play()
 
 func save_game() -> void:
-	if not ready_for_play:return
+	if not ready_for_play or mode=="night_audit":return
 	clockwork.remember()
 	if boatyard.active:boatyard.remember()
 	deck.remember()
+	hud.remember_ritual()
 	s.props=props.snapshot()
+	home.cold_storage.persist_carry(s.props)
 	if entered:
 		s.pose=[player.position,yaw,pitch]
 	if not state.store():
@@ -614,9 +703,11 @@ func set_mode(value:String) -> void:
 	if shade.grabbed:shade.release()
 	if drapes.grabbed>=0:drapes.release()
 	if tape.is_recording and value in ["sleep","menu"]:tape.finish()
-	if linen.grabbed>=0:linen.release()
+	if linen.grabbed>=0:linen.release(false)
 	var was_photo:=mode=="photo"
 	mode=value
+	view_motion.reset()
+	finish_resolve.invalidate()
 	if was_photo or mode=="photo":
 		configure_quality()
 		if mode=="photo":field_camera.enter()
@@ -698,6 +789,13 @@ func command(which:String) -> void:
 			"hand":
 				s.hand=not s.hand
 				save_game()
+			"head_motion":
+				s.head_motion=(int(s.head_motion)+1)%3
+				save_game()
+			"mirror_detail":
+				s.mirror_detail=(int(s.mirror_detail)+1)%3
+				mirror.last_resize=.5
+				save_game()
 			"sensitivity":
 				s.sensitivity=(int(s.sensitivity)+1)%3
 				save_game()
@@ -717,7 +815,15 @@ func command(which:String) -> void:
 	hud.queue_redraw()
 
 func _unhandled_input(event:InputEvent) -> void:
-	if not ready_for_play or in_transition:return
+	if not ready_for_play:
+		if load_failed and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_R:
+			boot_room.call_deferred()
+		return
+	if mode=="night_audit":
+		night_audit.handle(event)
+		return
+	if in_transition:return
+	if diy_corner.handle_input(event):return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F3:
 		budget.toggle()
 		return
@@ -787,7 +893,9 @@ func _unhandled_input(event:InputEvent) -> void:
 		reading.input(event)
 		return
 	if mode=="play":
+		if event is InputEventMouseMotion and hand_grinder.drag(event.relative):return
 		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+			if hand_grinder.pointer(event.pressed):return
 			if not event.pressed and home.household.coffee.pouring:home.household.coffee.release();return
 			if event.pressed and action_id=="home_filter" and home.household.coffee.start_pour():return
 		if cushion.input(event):return
@@ -889,8 +997,12 @@ func _unhandled_input(event:InputEvent) -> void:
 			if mode=="photo":take_photo()
 			elif props.held:
 				if home.household.put_in_sink() or home.household.oven.deposit():return
+				if home.cold_storage.return_held():return
 				if props.held==tea.cup and tea.return_cup():return
-				if props.place_on_surface(camera):save_game()
+				var placed:RigidBody3D=props.held
+				if props.place_on_surface(camera):
+					home.cold_storage.remember_placed(placed)
+					save_game()
 				else:hud.tell("把准星落在近处有空间的平面上。")
 
 func toggle_camera() -> void:
@@ -922,7 +1034,7 @@ func update_target() -> void:
 		return
 	if linen.grabbed>=0:
 		action_id="linen"
-		prompt="移动鼠标牵引布面    /    滚轮前后    /    松手落下"
+		prompt="往床头拉    /    滚轮前后    /    到位后松手" if linen.align_side>=0 else "移动鼠标牵引布面    /    滚轮前后    /    松手落下"
 		return
 	if props.held:
 		action_id="held"
@@ -947,7 +1059,8 @@ func update_target() -> void:
 		"boatyard":prompt="E   取下青鳞号模型，在滑台上装配"
 		"postbox":prompt=post.prompt()
 		"mirror":prompt="E   走近穿衣镜"
-		"bed":prompt="E   "+("掀开被子" if s.made else "铺好被子")+"     /     按住左键牵被角     /     R   休息"
+		"home_hand_grinder":prompt=hand_grinder.prompt()
+		"bed":prompt=("E  掀开被子  /  按住左键牵被角  /  R  休息" if s.made else "E  快速铺床  /  按住左键拉齐床头两角  /  R  休息")
 		"lamp":prompt="E   "+("关灯" if s.lamp else "打开床头灯")
 		"blinds":prompt="E   "+("升起百叶" if s.blinds else "放下百叶")+"     /     R   "+("关上悬窗" if s.vent else "打开悬窗")
 		"transom":prompt="E   "+("关上通风窗" if s.vent else "打开通风窗")
@@ -963,9 +1076,14 @@ func update_target() -> void:
 
 func interact() -> void:
 	update_target()
+	if action_id==hand_grinder.ACTION:
+		hand_grinder.use()
+		return
 	if action_id.begins_with("home_"):
-		var reach:=ray(camera.position,camera.position-camera.global_basis.z*2.5,true)
-		if not reach.is_empty():hands.touch(reach.position,"dial")
+		var key:=action_id.trim_prefix("home_")
+		if key not in home.HINGES and not key.begins_with("light_"):
+			var reach:=ray(camera.position,camera.position-camera.global_basis.z*2.5,true)
+			if not reach.is_empty():hands.touch(reach.position,"dial")
 		home.use(action_id)
 		return
 	if action_id in ["lamp","blinds","transom","archive_drawer","record"]:
@@ -1137,7 +1255,7 @@ func take_photo() -> void:
 	photo_camera.fov=camera.fov
 	photo_camera.near=camera.near
 	photo_camera.far=camera.far
-	photo_camera.cull_mask=camera.cull_mask & ~(1<<7)
+	photo_camera.cull_mask=camera.cull_mask & ~((1<<7)|mirror.resident.FIRST_PERSON_LAYER)
 	photo_camera.attributes=camera.attributes.duplicate()
 	photo_camera.current=true
 	var film_env:Environment=env.duplicate()
@@ -1259,23 +1377,22 @@ func hang_print(slot:int,file:String) -> void:
 	props.visual(frame,photo,print_mat,Vector3(0,.009,.02))
 	exhibited[slot]=frame
 
-func follow_player(delta:float) -> void:
-	var low:bool=capsule.shape.height<1.32
-	head_height=lerpf(head_height,1.01 if low else 1.59,1-exp(-12*delta))
+func follow_player(delta:float,from_physics:=false) -> void:
+	var eye_height:float = capsule.shape.height - .07
+	head_height=lerpf(head_height,eye_height,1.-exp(-16.*delta))
 	if mode=="photo":
 		var axis:=float(Input.is_physical_key_pressed(KEY_E))-float(Input.is_physical_key_pressed(KEY_Q))
 		camera_lift=clampf(camera_lift+delta*axis*.85,-.72,1.0)
-	camera.position=player.position+Vector3(0,head_height+camera_lift+sin(foot_phase)*.014,0)
 	var reach:=Vector3.ZERO
 	if linen.grabbed>=0:
-		var at:Vector3=linen.rig.to_global(linen.origin)
-		var toward:=at-camera.position
+		var at:Vector3=linen.rig.to_global(linen.points[linen.grabbed])
+		var neutral:=player.position+Vector3.UP*head_height
+		var toward:=at-neutral
 		var horizontal:=Vector3(toward.x,0,toward.z)
-		reach=horizontal.normalized()*clampf(horizontal.length()-.44,0.,.41)
-		reach.y=-clampf(camera.position.y-at.y-.37,0.,.43)
+		reach=horizontal.normalized()*clampf(horizontal.length()-.44,0.,.40)
+		reach.y=-clampf(neutral.y-at.y-.39,0.,.48)
 	lean=lean.lerp(reach,1.-exp(-9.0*delta))
-	camera.position+=lean
-	camera.rotation=Vector3(pitch,yaw,0)
+	view_motion.step(self,delta,from_physics)
 	if mode=="photo":field_camera.autofocus(delta)
 
 func _physics_process(delta:float) -> void:
@@ -1288,8 +1405,12 @@ func _physics_process(delta:float) -> void:
 		var direction:=Vector3(ax,0,az).normalized().rotated(Vector3.UP,yaw)
 		var speed:=2.65 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.65
 		if Input.is_physical_key_pressed(KEY_C) or mode=="photo":speed=.85
-		player.velocity.x=move_toward(player.velocity.x,direction.x*speed,12*delta)
-		player.velocity.z=move_toward(player.velocity.z,direction.z*speed,12*delta)
+		var current:=Vector2(player.velocity.x,player.velocity.z)
+		var desired:=Vector2(direction.x,direction.z)*speed
+		var acceleration:=15.0 if current.dot(desired)<=0. else 10.5
+		current=current.move_toward(desired,acceleration*delta)
+		player.velocity.x=current.x
+		player.velocity.z=current.y
 		player.velocity.y=-.36 if player.is_on_floor() else maxf(-12.,player.velocity.y-9.81*delta)
 		var before:=player.position
 		player.move_and_slide()
@@ -1298,18 +1419,22 @@ func _physics_process(delta:float) -> void:
 			if not home.PLAN.contains(player.position,.10):player.position=START
 			player.velocity=Vector3.ZERO
 			player.reset_physics_interpolation()
+			view_motion.reset()
+			before=player.position
 		var travel:=Vector2(player.position.x-before.x,player.position.z-before.z).length()
-		foot_distance+=travel
-		foot_phase+=travel*9
-		if foot_distance>.68:
-			foot_distance=0
+		if player.is_on_floor():foot_distance+=travel
+		foot_phase=fmod(foot_phase+travel*PI/view_motion.STEP_LENGTH,TAU)
+		if foot_distance>=view_motion.STEP_LENGTH:
+			foot_distance-=view_motion.STEP_LENGTH
 			foot_index=(foot_index+1)%4
 			var on_wool:bool=home.PLAN.rug(player.position)
 			var step:="wool_%d"%(foot_index%3+1) if on_wool else "step_%d"%(foot_index+1)
 			if player.position.x>.45 and player.position.z<(-1.72 if player.position.x>3.2 else -2.92):step="step_stone_%d"%(foot_index+1)
 			elif player.position.z>3.22:step="step_deck_%d"%(foot_index+1)
-			sfx(step,player.position+Vector3.UP*.06)
-		follow_player(delta)
+			var foot_side:=Vector3.RIGHT.rotated(Vector3.UP,yaw) * (.12 if foot_index%2==0 else -.12)
+			var db:=lerpf(-7.,2.,clampf(current.length()/2.65,0.,1.))
+			sfx(step,player.position+foot_side+Vector3.UP*.06,db)
+		follow_player(delta,true)
 		props.follow(camera,delta)
 		if mode=="play":update_target()
 	for k in goals:
@@ -1334,6 +1459,8 @@ func update_capsule(delta:float) -> void:
 
 func _process(delta:float) -> void:
 	if not ready_for_play:return
+	if mode in ["play","photo"] and not in_transition:
+		view_motion.draw_view(self)
 	if reflection_due>=0.:
 		reflection_due-=delta
 		if reflection_due<0. and room_probe.is_inside_tree():

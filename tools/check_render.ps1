@@ -2,7 +2,8 @@ param(
     [string]$Executable,
     [switch]$Source,
     [switch]$LegacyFilm,
-    [ValidateSet('all','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
+    [ValidateRange(0.25,1.0)][double]$FixedScale,
+    [ValidateSet('all','life','fridge','paper','grinder','embodiment','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -17,6 +18,12 @@ $log = Join-Path $reportDir 'game.log'
 $options = @('--audio-driver','Dummy','--log-file',$log)
 if ($Source) { $options += @('--path',(Join-Path $projectRoot 'native')) }
 $options += @('--','--qa')
+if ($PSBoundParameters.ContainsKey('FixedScale')) { $options += ('--fixed-scale=' + $FixedScale.ToString([Globalization.CultureInfo]::InvariantCulture)) }
+if ($Suite -eq 'life') { $options += '--life-detail-check' }
+if ($Suite -eq 'fridge') { $options += '--fridge-check' }
+if ($Suite -eq 'paper') { $options += '--paper-check' }
+if ($Suite -eq 'grinder') { $options += '--grinder-check' }
+if ($Suite -eq 'embodiment') { $options += '--embodiment-check' }
 if ($Suite -eq 'resolve') { $options += '--resolve-check' }
 if ($Suite -eq 'circuits') { $options += '--circuit-check' }
 if ($Suite -eq 'resident') { $options += '--resident-check' }
@@ -55,6 +62,17 @@ if ($Suite -eq 'restart') {
 }
 & python (Join-Path $PSScriptRoot 'private_render.py') --timeout 330 $Executable @options
 $result = $LASTEXITCODE
+if ($Suite -eq 'fridge' -and $result -eq 0 -and (Select-String -LiteralPath $log -SimpleMatch 'QA RESULT PASS' -Quiet)) {
+    foreach ($phase in @(@('fridge-run.log','--fridge-reload-check'),@('fridge-reload.log','--fridge-shelf-check'))) {
+        if (Select-String -LiteralPath $log -Pattern '^\s*(SCRIPT ERROR|ERROR|CHECK FAIL)' -Quiet) { exit 1 }
+        Get-Content -LiteralPath $log | Select-String 'CHECK |QA RESULT|QA CARTON'
+        Move-Item -LiteralPath $log -Destination (Join-Path $reportDir $phase[0])
+        $phaseOptions = @($options | Where-Object { $_ -ne '--fridge-check' }) + $phase[1]
+        & python (Join-Path $PSScriptRoot 'private_render.py') --timeout 115 $Executable @phaseOptions
+        $result = $LASTEXITCODE
+        if ($result -ne 0 -or -not (Select-String -LiteralPath $log -SimpleMatch 'QA RESULT PASS' -Quiet)) { break }
+    }
+}
 Get-Content -LiteralPath $log | Select-String 'CHECK |QA RESULT|QA FRAME|QA ADAPTER|QA FILM|QA RESOLVE|QA CIRCUIT|QA HOUSE|ERROR'
 Write-Output $reportDir
 if ($result -ne 0) { exit $result }

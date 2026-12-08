@@ -20,7 +20,10 @@ func run(tester,room) -> void:
 	t=tester;g=room;h=g.home
 	base=preload("res://home/home_checks.gd").new()
 	base.room=g;base.home=h;base.t=t
-	g.start_play();g.quiet_walk=true
+	g.start_play()
+	await key(KEY_F7);await key(KEY_N)
+	t.check(g.hud.ritual_state().active,"notebook can be opened before making coffee")
+	g.quiet_walk=true
 	await point(Vector3(6.30,.008,2.24),Vector3(5.674,1.13,3.152),"balcony")
 	t.check(await wait_for(func():return h.frac.balcony>.98,1.2),"sliding glass leaf clears threshold")
 	await t.face(Vector3(6.32,.008,2.35),Vector3(6.32,1.59,4.22))
@@ -46,6 +49,7 @@ func run(tester,room) -> void:
 	t.check(h.d.coffee.stage=="cup" and h.d.coffee.max_bloom>=2.5,"cup records thermal extraction and rest")
 	await key(KEY_E)
 	t.check(h.d.coffee.cups==1 and h.d.house_log.size()>0,"tasting recorded in resident ledger")
+	t.check(g.hud.ritual_state().done.get("drink","")=="喝了手冲咖啡","actually drinking a pour-over records the drink in the notebook")
 	await point(Vector3(7.45,.01,-3.99),Vector3(7.44,.61,-4.876),"oven")
 	t.check(await wait_for(func():return h.frac.oven>.99,1.1),"open oven on its lower hinge")
 	await t.face(Vector3(4.70,.01,-4.20),h.household.pears[0].position)

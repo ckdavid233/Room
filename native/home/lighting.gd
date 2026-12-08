@@ -3,7 +3,7 @@ extends Node3D
 const CIRCUITS := {
 	"Bedroom":["卧室顶灯",Vector3(.05,2.816,.15),Vector2(.38,.38),4.35,Color("#ffe6ba")],
 	"Pendant":["岛台吊灯",Vector3(5.01,1.997,-3.20),Vector2(.35,.35),2.45,Color("#ffdfb1")],
-	"Floor":["客厅落地灯",Vector3(4.10,1.318,2.68),Vector2(.45,.45),2.85,Color("#ffcc90")],
+	"Floor":["客厅落地灯",Vector3(4.10,1.318,2.68),Vector2(.38,.38),2.40,Color("#ffd8a6")],
 	"Strip":["橱下工作灯",Vector3(4.34,1.754,-5.18),Vector2(1.80,.062),2.05,Color("#fff2e5")],
 	"Vanity":["镜前灯",Vector3(1.91,2.095,-3.055),Vector2(.68,.075),2.80,Color("#ffead0")]
 }
@@ -54,7 +54,7 @@ func setup(h) -> void:
 		if key=="Pendant":lights.append(area(Vector3(6.20,1.997,-3.20),spec[2],spec[4],down,6.))
 		if key=="Strip":lights.append(area(Vector3(7.61,1.752,-5.18),Vector2(1.72,.062),spec[4],Vector3.DOWN,4.2))
 		if key=="Floor":
-			lights.append(area(Vector3(4.10,1.72,2.68),Vector2(.30,.30),Color("#ffe5bd"),Vector3.UP,4.2))
+			lights.append(area(Vector3(4.10,1.72,2.68),Vector2(.34,.34),Color("#ffe5bd"),Vector3.UP,4.0))
 		lamps[key]=lights
 		level[key]=float(home.d.circuits[key])
 		apply(key)
@@ -97,12 +97,15 @@ func apply(key:String) -> void:
 	for i in ls.size():
 		var lamp:Light3D=ls[i]
 		lamp.visible=fraction>.001
-		lamp.light_energy=fraction*float(spec[3])*(.63 if key=="Floor" and i==1 else 1.)
+		lamp.light_energy=fraction*float(spec[3])*(.39 if key=="Floor" and i==1 else 1.)
 	var m:StandardMaterial3D=home.finishes.materials.get("Lit"+key)
 	if m:
 		m.emission=spec[4]
 		m.emission_energy_multiplier=fraction*3.2
-	var rocker:Node3D=home.model.find_child("Rocker"+key,true,false)
+	if key=="Floor":
+		var shade:StandardMaterial3D=home.finishes.materials.get("FloorShade")
+		if shade:shade.emission_energy_multiplier=fraction*.48
+	var rocker:Node3D=home.item("Rocker"+key)
 	if rocker:
 		if key=="Strip":rocker.rotation.x=lerpf(-.16,.16,fraction)
 		else:rocker.rotation.z=lerpf(-.16,.16,fraction)
@@ -114,7 +117,7 @@ func change(key:String,dim:bool) -> void:
 		home.d.levels[key]=home.d.circuits[key]
 	else:
 		home.d.circuits[key]=0 if now>0 else int(home.d.levels.get(key,3))
-	home.room.sfx("switch",CIRCUITS[key][1],-13)
+	home.room.sfx("switch",home.item("Rocker"+key).global_position,-13)
 	dirty=.50
 	home.room.reflection_due=.51
 	home.room.save_game()

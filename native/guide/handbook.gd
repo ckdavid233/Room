@@ -2,12 +2,18 @@ extends Control
 ## The plan and optional navigation pin share the room's world coordinates.
 const PAGE:=Vector2(1070,660)
 const MAP:=Rect2(55,155,465,407)
-const PAPER:=Color("#efe9d7")
-const INK:=Color("#263b35")
-const LIGHT:=Color("#718079")
-const RED:=Color("#a44e37")
-const TEAL:=Color("#46746a")
-const LINES:=Color("#a5aca0")
+const PAPER:=Color("#e2bd83")
+const PAPER_TINT:=Color("#f0c79a")
+const PLAN_PAPER:=Color("#ead2a9")
+const COFFEE_PAGE:=16
+const GRINDER:=preload("res://home/hand_grinder.gd")
+# Deliberately uneven pulp edge, kept clear of the controls and map hit areas.
+const CUT:=[Vector2(.001,.022),Vector2(.042,.008),Vector2(.18,.012),Vector2(.302,.004),Vector2(.433,.011),Vector2(.573,.005),Vector2(.746,.012),Vector2(.878,.006),Vector2(.982,.016),Vector2(.994,.045),Vector2(.992,.257),Vector2(.997,.429),Vector2(.991,.689),Vector2(.996,.947),Vector2(.981,.984),Vector2(.86,.991),Vector2(.699,.984),Vector2(.556,.995),Vector2(.438,.988),Vector2(.274,.995),Vector2(.133,.987),Vector2(.014,.991),Vector2(.004,.936),Vector2(.009,.769),Vector2(.002,.574),Vector2(.007,.306)]
+const INK:=Color("#2b2118")
+const LIGHT:=Color("#684e36")
+const RED:=Color("#953f2b")
+const TEAL:=Color("#695337")
+const LINES:=Color("#916c495e")
 const BOOK:=[
 	["门口的来信","CORRESPONDENCE","闻岚搬去了远灯岛。门上有一道信槽，里面留着写给下一位住客的信。",Vector3(-1.72,.96,2.60),["E  取信，挑选你在房内留下的作品","写好回信，按住 E 把信推进槽里","睡一觉，回来听信篮里的动静"]],
 	["床与晨光","BEDSIDE","窗前的床可以睡。被角能握在手里，枕头会随躺下的重量下陷。",Vector3(-1.07,.78,-1.39),["E  铺被或掀被，按住左键拖动布料","R  休息，选择时刻和醒来时的天气","躺下后 G 拉被，P 拍照，E 起身"]],
@@ -25,7 +31,7 @@ const BOOK:=[
 	,["开放厨房","THE BREAKFAST COUNTER","从冷藏架取两枚鸡蛋，在岛台磕开。煎多久、用多大的火，会改变最后一口的口感。",Vector3(7.42,1.,-5.08),["E 开冰箱，再对准中层鸡蛋按 E","砧板备料，灶前 E 下锅和翻面，R 调火","R 端盘；吃完带到水槽，F 放稳，E 冲洗"]]
 	,["客厅与灯光","THE SITTING ROOM","院窗旁是一盏向上和向下发光的落地灯。坐进沙发，从茶几一路看向窗外。",Vector3(4.84,.68,1.23),["E 坐下，鼠标环顾，E 起身","空格开关电视，R 换台，L 调观影灯光","门旁墙面开关 E 通断，R 切换三级亮度"]]
 	,["洗漱间","THE WASHROOM","厨房西侧的移门后是淋浴房。打开花洒，水会打湿地砖，镜面也会逐渐起雾。",Vector3(.56,1.05,-5.11),["E 开合浴室移门，门会给住户让位","对准混水阀按 E 开关花洒","镜前灯有独立开关，R 调整亮度"]]
-	,["手冲咖啡","POUR OVER","水温、闷蒸时间和最后的注水量，都会写进这杯咖啡的风味。",Vector3(4.81,1.16,-5.18),["E 接通壶座，对准滤杯 E 加粉","水热后按住左键注水，松开几秒闷蒸","再次注水，E 收杯品尝；住户簿记录风味"]]
+	,["磨豆与手冲","GRINDER / POUR OVER","磨豆器在厨房水壶右边。手摇两圈磨好一份粉，收进抽屉，再用它冲一杯咖啡。",GRINDER.AT+Vector3(0,.14,0),["对准磨豆器按 E 倒豆；按住左键向右拖，松手可暂停","磨完按 E 拉出粉屉，等抽屉打开后再按 E 取粉","E 烧水，再对滤杯 E 加粉。按住左键分段续水，E 收杯，再按 E 品尝"]]
 	,["烤一枚秋梨","THE ENAMEL OVEN","将岛台木碗里的梨带到烤箱前。炉门打开时会散热，定时器响后仍有余温。",Vector3(7.44,.64,-4.88),["E 先拉开炉门，再去碗里 E 拿梨","对准烤盘 F 放下，关门，E 温控，R 定时","拉开门，蹲下 E 取梨，R 品尝"]]
 	,["雨中的阳台","THE LOGGIA","推开客厅的玻璃门，可以走到木格栅下。雨天滑动玻璃上会留下水珠。",Vector3(6.31,1.14,3.16),["E 开关阳台门，WASD 自由出入","下雨时木地板变湿，开门能听清雨声","端着早餐盘到小桌旁按 T 坐下，R 享用"]]
 	,["住户簿","CIRCUIT MEMORIES","书桌电脑可保存两种布光。记录早餐、咖啡和烤梨的时间与口味。",Vector3(1.77,1.15,-2.47),["电脑桌面按 H，1～5 开关，R 调亮度","A / B 分别记下本刻灯光，Q / W 调出","离座后 F4 点测光，Shift+F4 定参照，1/2 对照"]]
@@ -67,7 +73,27 @@ func pin() -> void:
 	close()
 	if marked>=0:
 		if room.mode!="play":room.start_play()
-		room.hud.tell("已在房间内标记「"+BOOK[marked][0]+"」")
+		room.hud.tell("已在房间内标记「"+location_name(marked)+"」")
+
+func location_name(i:int) -> String:
+	return "磨豆器" if i==COFFEE_PAGE else str(BOOK[i][0])
+
+func draw_paper(surface:CanvasItem,rect:Rect2,tag:=false) -> void:
+	var cut:=PackedVector2Array()
+	var cast:=PackedVector2Array()
+	var uv:=PackedVector2Array()
+	for p:Vector2 in CUT:
+		var at:=rect.position+p*rect.size
+		cut.append(at)
+		cast.append(at+(Vector2(1,2) if tag else Vector2(5,8)))
+		uv.append(Vector2(.09,.19)+p*Vector2(.64,.18) if tag else p)
+	surface.draw_colored_polygon(cast,Color("#180d08a0"))
+	surface.draw_colored_polygon(cut,PAPER)
+	var tint:=PAPER_TINT
+	tint.a=.86 if tag else .78
+	surface.draw_polygon(cut,PackedColorArray([tint]),uv,sheet)
+	cut.append(cut[0])
+	surface.draw_polyline(cut,Color("#67452177"),1.,true)
 
 func nav(hud) -> void:
 	if marked<0:return
@@ -84,13 +110,14 @@ func nav(hud) -> void:
 	if local.z<-.01:at=room.camera.unproject_position(where_)
 	else:at=v*.5+dir.normalized()*v.length()
 	at=at.clamp(Vector2(110,110),v-Vector2(110,110))
-	hud.draw_arc(at,8,0,TAU,24,Color("#f8e9b6"),1.7,true)
-	hud.draw_circle(at,2,Color("#f8e9b6"))
-	var label: String="%s   %.1f m"%[BOOK[marked][0],distance]
-	var w:float=hud.sans.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+14
-	var badge:=Rect2(at+Vector2(-w*.5,15),Vector2(w,25))
-	hud.draw_rect(badge,Color("#233128da"))
-	hud.line_text(badge.position+Vector2(0,18),label,15,Color("#fff5dc"),hud.sans,w,HORIZONTAL_ALIGNMENT_CENTER)
+	hud.draw_arc(at,8,0,TAU,22,Color("#20180ee6"),3.1,true)
+	hud.draw_arc(at,8,0,TAU,22,Color("#f3d9a8"),1.35,true)
+	hud.draw_circle(at,2,Color("#f3d9a8"))
+	var label: String="%s  ·  %.1f m"%[location_name(marked),distance]
+	var w:float=hud.sans.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+30
+	var badge:=Rect2(at+Vector2(-w*.5,15),Vector2(w,29))
+	draw_paper(hud,badge,true)
+	hud.line_text(badge.position+Vector2(0,20),label,15,INK,hud.sans,w,HORIZONTAL_ALIGNMENT_CENTER)
 
 func factor() -> float:return minf(1.2,minf((size.x-32.)/PAGE.x,(size.y-28.)/PAGE.y))
 func origin() -> Vector2:return (size-PAGE*factor())*.5
@@ -104,27 +131,27 @@ func label(at:Vector2,s:String,fs:int=16,c:Color=INK,face:Font=null) -> void:
 func line(a:Vector2,b:Vector2,c:Color=LINES,w:=1.) -> void:draw_line(a,b,c,w,true)
 
 func plan() -> void:
-	draw_rect(MAP,Color("#e6e5ce"))
+	draw_rect(MAP,PLAN_PAPER)
 	for i in 33:
 		var x:=MAP.position.x+i*MAP.size.x/32.
-		line(Vector2(x,MAP.position.y),Vector2(x,MAP.end.y),Color("#b8c2b65c"))
+		line(Vector2(x,MAP.position.y),Vector2(x,MAP.end.y),Color("#a8846740"))
 	for i in 29:
 		var y:=MAP.position.y+i*MAP.size.y/28.
-		line(Vector2(MAP.position.x,y),Vector2(MAP.end.x,y),Color("#b8c2b65c"))
-	plan_rect(-2.1,-2.69,2.05,2.31,Color("#bac4b2"))
+		line(Vector2(MAP.position.x,y),Vector2(MAP.end.x,y),Color("#a8846740"))
+	plan_rect(-2.1,-2.69,2.05,2.31,Color("#c9bf9e"))
 	plan_rect(-1.98,-2.58,.78,.39,PAPER)
 	plan_rect(-1.10,-2.58,.78,.39,PAPER)
 	for i in 7:line(geo(-2.025+i*.30,-2.00),geo(-2.025+i*.30,-.46),Color("#89998a6e"))
 	plan_rect(-2.91,-2.64,.66,.48,Color("#c3b392"))
 	plan_rect(.86,-2.72,1.90,.8,Color("#c2b497"))
 	plan_rect(1.30,-2.57,.90,.078,INK)
-	plan_rect(1.50,-1.94,.51,.49,Color("#a4b0a0"))
+	plan_rect(1.50,-1.94,.51,.49,Color("#c9bd9e"))
 	plan_rect(2.71,-.22,.45,1.32,Color("#cab597"))
 	plan_rect(.55,2.26,1.45,.52,Color("#c2b497"))
 	plan_rect(-.48,1.68,.88,.82,Color("#9eaa98"))
 	plan_rect(-3.14,1.98,.91,.64,Color("#c2b497"))
-	draw_circle(geo(-2.66,.28),15.,Color("#94a58b"),true,-1,true)
-	draw_rect(MAP,INK,false,4.,true)
+	draw_circle(geo(-2.66,.28),15.,Color("#b5ad8b"),true,-1,true)
+	draw_rect(MAP,INK,false,2.,true)
 	line(geo(-3.2,-1.65),geo(-3.2,1.50),PAPER,7.)
 	line(geo(-3.2,-1.65),geo(-3.2,1.50),TEAL,1.2)
 	line(geo(-3.12,-1.65),geo(-3.12,1.50),TEAL,1.2)
@@ -157,18 +184,18 @@ func house_rect(x:float,z:float,w:float,d:float,col:Color) -> void:
 	draw_rect(box,INK,false,1.6,true)
 
 func house_plan() -> void:
-	draw_rect(MAP,Color("#e6e5ce"))
-	house_rect(3.56,3.15,5.38,1.64,Color("#b3c4aa"))
-	house_rect(-3.2,-2.8,6.4,5.6,Color("#d8c9ad"))
-	house_rect(3.32,-5.55,6.20,8.70,Color("#dfd8bb"))
-	house_rect(.48,-5.55,2.72,2.63,Color("#c1cfc1"))
+	draw_rect(MAP,PLAN_PAPER)
+	house_rect(3.56,3.15,5.38,1.64,Color("#c2bd98"))
+	house_rect(-3.2,-2.8,6.4,5.6,Color("#debb90"))
+	house_rect(3.32,-5.55,6.20,8.70,Color("#e0c49c"))
+	house_rect(.48,-5.55,2.72,2.63,Color("#cbbfa8"))
 	house_rect(3.41,-5.52,5.97,.66,LIGHT)
-	house_rect(4.49,-3.68,2.26,.99,Color("#95ab96"))
+	house_rect(4.49,-3.68,2.26,.99,Color("#b8a586"))
 	house_rect(4.25,-.24,1.02,2.89,Color("#bf9771"))
 	house_rect(6.34,.57,.83,1.27,Color("#c2b497"))
 	house_rect(9.0,-.32,.47,2.87,LIGHT)
 	house_rect(-2.1,-2.69,2.05,2.31,Color("#b2b6a2"))
-	house_rect(.85,-2.72,1.90,.80,Color("#a69d85"))
+	house_rect(.85,-2.72,1.90,.80,Color("#b09b80"))
 	for z in [-1.145,-3.725]:
 		line(house_xy(3.25,z-.41),house_xy(3.25,z+.41),PAPER,7.)
 	label(house_xy(-2.4,.5),"卧室",18)
@@ -180,7 +207,8 @@ func house_plan() -> void:
 		var point:Vector3=BOOK[i][3]
 		var pt:=house_xy(point.x,point.z)
 		if i==17:pt+=Vector2(0,18)
-		draw_circle(pt,11.,RED if selected==i else TEAL)
+		draw_circle(pt,12.,PLAN_PAPER,true,-1,true)
+		draw_circle(pt,10.,RED if selected==i else TEAL,true,-1,true)
 		draw_string(room.hud.mono,pt+Vector2(-11,4),str(i+1),HORIZONTAL_ALIGNMENT_CENTER,22,11,Color.WHITE)
 		regions.append([Rect2(pt-Vector2(13,13),Vector2(26,26)),i])
 	var pos:Vector3=room.player.position
@@ -192,7 +220,9 @@ func status() -> String:
 	match selected:
 		13:return "已做过 %d 份早餐"%room.home.d.meals
 		14:return ["电视已关闭","港湾气象台","七号影廊"][room.home.d.tv]
-		16:return "已品尝 %d 杯手冲咖啡"%room.home.d.coffee.cups
+		COFFEE_PAGE:
+			var grinder:Dictionary=room.home.d.get("hand_grinder",{})
+			return "现磨粉 %d 份  ·  已品尝 %d 杯"%[int(grinder.get("servings",0)),int(room.home.d.coffee.cups)]
 		17:return "烤箱 %d°C · 已享用 %d 枚烤梨"%[roundi(room.home.d.oven_state.temp),room.home.d.oven_state.baked]
 		18:return "阳台门已打开" if room.home.d.balcony else "阳台门已合上"
 		19:return "住户簿已有 %d 条生活记录"%room.home.d.house_log.size()
@@ -216,11 +246,11 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#0d1716b0"))
 	var sc:=factor()
 	draw_set_transform(origin(),0.,Vector2.ONE*sc)
-	draw_rect(Rect2(Vector2(6,8),PAGE),Color("#171e1e70"))
-	draw_rect(Rect2(Vector2.ZERO,PAGE),PAPER)
-	draw_texture_rect(sheet,Rect2(Vector2.ZERO,PAGE),false,Color(1,1,1,.15))
-	line(Vector2(39,101),Vector2(1031,101),INK,1.6)
-	label(Vector2(47,42),"AFTERLIGHT   /   RESIDENT'S COPY",14,TEAL,room.hud.mono)
+	draw_paper(self,Rect2(Vector2.ZERO,PAGE))
+
+	line(Vector2(551,132),Vector2(555,602),Color("#8c5e393f"),2.)
+	line(Vector2(45,102),Vector2(1023,100),LINES,1.1)
+	label(Vector2(47,42),"七号住宅  /  住户留存",14,TEAL,room.hud.mono)
 	label(Vector2(46,80),"七号房 · 住户手册",34,INK,room.hud.serif)
 	label(Vector2(884,64),"F1  合上手册",16)
 	regions=[[Rect2(858,26,177,62),-2]]
@@ -228,11 +258,11 @@ func _draw() -> void:
 	else:plan()
 	label(Vector2(55,138),"七号住宅   /   全屋" if whole else "七号住宅   /   卧室详图",15,TEAL,room.hud.mono)
 	var map_key:=Rect2(375,110,145,36)
-	draw_rect(map_key,TEAL,false,1.)
+	line(map_key.position+Vector2(9,31),map_key.end-Vector2(9,5),LINES)
 	label(Vector2(389,134),"查看卧室详图" if whole else "查看全屋平面",15,TEAL)
 	regions.append([map_key,-6])
 	label(Vector2(55,596),"▲ 你的位置     点击平面上的编号翻阅物件",15,INK)
-	line(Vector2(555,131),Vector2(555,606),LINES)
+	line(Vector2(558,144),Vector2(556,600),Color("#f6dcac8c"))
 	var ch:Array=BOOK[selected]
 	label(Vector2(594,152),"%02d  /  %s"%[selected+1,ch[1]],15,TEAL,room.hud.mono)
 	label(Vector2(594,208),ch[0],37,INK,room.hud.serif)
@@ -240,18 +270,19 @@ func _draw() -> void:
 	line(Vector2(594,325),Vector2(1019,325))
 	for j in 3:
 		draw_circle(Vector2(599,359+j*42),2.3,RED)
-		label(Vector2(611,365+j*42),ch[4][j],15)
+		draw_multiline_string(room.hud.sans,Vector2(611,363+j*42),ch[4][j],HORIZONTAL_ALIGNMENT_LEFT,407,15,2,INK,TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE)
 	label(Vector2(594,508),status(),16,TEAL)
 	var pin_rect:=Rect2(592,541,193,46)
-	draw_rect(pin_rect,TEAL)
-	draw_string(room.hud.sans,pin_rect.position+Vector2(0,29),"收起地点标记" if marked==selected else "在房间内标记",HORIZONTAL_ALIGNMENT_CENTER,pin_rect.size.x,16,PAPER)
+	draw_paper(self,pin_rect,true)
+	line(pin_rect.position+Vector2(18,37),pin_rect.end-Vector2(18,9),RED,.9)
+	draw_string(room.hud.sans,pin_rect.position+Vector2(0,29),"收起地点标记" if marked==selected else "在房间内标记",HORIZONTAL_ALIGNMENT_CENTER,pin_rect.size.x,16,INK)
 	regions.append([pin_rect,-3])
 	for j in 2:
 		var r:=Rect2(809+j*101,541,93,46)
-		draw_rect(r,LINES,false,1)
+		line(r.position+Vector2(13,37),r.end-Vector2(13,9),LINES)
 		draw_string(room.hud.sans,r.position+Vector2(0,29),"上一页" if j==0 else "下一页",HORIZONTAL_ALIGNMENT_CENTER,93,15,INK)
 		regions.append([r,-4-j])
-	line(Vector2(39,613),Vector2(1031,613),INK)
+	line(Vector2(42,614),Vector2(1025,611),LINES)
 	label(Vector2(46,638),"栖间   /   住户留存本",13,LIGHT)
 	label(Vector2(897,639),"%02d   /   %02d"%[selected+1,BOOK.size()],14,LIGHT,room.hud.mono)
 

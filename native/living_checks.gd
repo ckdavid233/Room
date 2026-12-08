@@ -8,7 +8,8 @@ func run(tester,room) -> void:
 	linen.reset()
 	var index:int=(linen.rows-2)*linen.cols+linen.cols-2
 	var corner:Vector3=linen.rig.to_global(linen.points[index])
-	await tester.face(Vector3(.48,.02,.10),corner)
+	# The stress pull below must still start inside an actual arm-reach pose.
+	await tester.face(Vector3(.31,.02,-.26),corner)
 	tester.check(room.action_id=="bed","ray reaches a near duvet corner")
 	var grip:=InputEventKey.new()
 	grip.physical_keycode=KEY_G
@@ -28,7 +29,9 @@ func run(tester,room) -> void:
 	for i in linen.points.size():
 		if linen.points[i].distance_to(rest_all[i])>.033:shifted+=1
 	tester.check(linen.points[id].distance_to(rest)>.12 and shifted>4,"pinch deforms the held point and neighbouring particles")
-	tester.check(room.hands.visible and room.hands.upper!=null and room.hands.hand.get_blend_shape_value(room.hands.pinch_index)>.75,"first-person wrist and articulated elbow follow the grasp")
+	var pin:float=room.hands.hand.get_blend_shape_value(room.hands.pinch_index)
+	print("QA CLOTH CONTACT metres=",room.hands.contact_distance," pose=",room.hands.grip_kind," strength=",pin)
+	tester.check(room.hands.visible and room.hands.upper!=null and pin>.75 and room.hands.contact_error<.04,"first-person wrist and articulated elbow follow the grasp")
 	await tester.shot("14-pulling-the-duvet")
 	grip=grip.duplicate()
 	grip.pressed=false
@@ -57,6 +60,27 @@ func run(tester,room) -> void:
 	var distance:=0.
 	for i in before.size():distance=maxf(distance,before[i].distance_to(linen.points[i]))
 	tester.check(distance>.08 and room.bed_rest.pillow.get_blend_shape_value(0)>.9 and room.bed_rest.filtered,"body, pillow and pulled blanket share the resting pose")
+	var pillow:MeshInstance3D=room.bed_rest.pillow
+	var capped:=false
+	if pillow and pillow.mesh is ArrayMesh:
+		var mesh:=pillow.mesh as ArrayMesh
+		var low:=INF
+		for surface in mesh.get_surface_count():
+			for vertex in mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+				low=minf(low,pillow.to_global(vertex).y)
+		var bottom_move:=0.
+		var top_drop:=0.
+		for surface in mesh.get_surface_count():
+			var verts:PackedVector3Array=mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+			var morphs:=mesh.surface_get_blend_shape_arrays(surface)
+			if morphs.is_empty():continue
+			var changes:PackedVector3Array=morphs[0][Mesh.ARRAY_VERTEX]
+			for i in verts.size():
+				var delta:=pillow.global_basis*changes[i]
+				if pillow.to_global(verts[i]).y<low+.004:bottom_move=maxf(bottom_move,delta.length())
+				top_drop=maxf(top_drop,-delta.y)
+		capped=bottom_move<.001 and top_drop>.030
+	tester.check(capped,"pillow depresses at the head without pushing its underside down")
 	await tester.shot("23-reclining-under-linen")
 	var bed_event:=InputEventKey.new()
 	bed_event.physical_keycode=KEY_R
@@ -67,3 +91,48 @@ func run(tester,room) -> void:
 	tester.check(room.mode=="bedrest","alarm back returns to reclining view")
 	await room.bed_rest.leave()
 	tester.check(room.mode=="play" and not room.bed_rest.active and not room.bed_rest.filtered,"get up restores posture, cloth and room acoustics")
+	await make_by_hand(tester,room)
+
+func make_by_hand(tester,room) -> void:
+	var linen=room.linen
+	room.s.made=false
+	room.poses.bed=0.
+	room.goals.bed=0.
+	room.sample_animation("bed",0.)
+	linen.reset()
+	for side in 2:
+		var index:int=0 if side==0 else linen.cols-1
+		var eye:=Vector3(-2.42,.02,-1.81) if side==0 else Vector3(.43,.02,-1.81)
+		await tester.face(eye,linen.rig.to_global(linen.points[index]))
+		var pinched:bool=linen.pinch()
+		tester.check(pinched and linen.align_side==side,"normal targeting can pinch head corner %d"%side)
+		if not pinched or linen.align_side!=side:
+			linen.release(false)
+			return
+		if side==0:
+			linen.release()
+			tester.check(linen.alignment==0 and not room.s.made,"early release leaves duvet unfinished")
+			await tester.face(eye,linen.rig.to_global(linen.points[index]))
+			pinched=linen.pinch()
+			tester.check(pinched and linen.align_side==side,"early release may be retried")
+			if not pinched or linen.align_side!=side:
+				linen.release(false)
+				return
+		# Feed the authored target to test deterministic two-corner outcomes at
+		# every quality/viewport size. The normal drag input is checked above.
+		linen.target=linen.made[linen.grabbed]
+		linen.bound_target()
+		await tester.settle(12)
+		print("QA LINEN ALIGN side=",side," id=",linen.grabbed," origin=",linen.origin," target=",linen.target," cloth=",linen.points[linen.grabbed]," made=",linen.made[linen.grabbed])
+		tester.check(linen.near_alignment() and linen.align_hint_ready,"cloth reaches the alignment threshold visibly")
+		linen.release()
+		var restored=room.Memory.new()
+		restored.restore()
+		if side==0:
+			tester.check(linen.alignment==1 and restored.data.linen_alignment==1 and not restored.data.made,"the first corner persists alone")
+			await tester.shot("24-linen-one-corner")
+		else:
+			tester.check(linen.making and restored.data.made and restored.data.linen_alignment==0,"both corners start the gradual final settle and save")
+			await room.get_tree().create_timer(1.25).timeout
+			tester.check(linen.settled and not linen.making and not linen.is_physics_processing() and room.s.cloth.is_empty(),"made bedding finishes flat and the solver sleeps")
+			await tester.shot("25-linen-made-by-hand")

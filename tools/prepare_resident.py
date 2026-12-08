@@ -1,12 +1,14 @@
 """Fit CC0 clothing to the MakeHuman rest mesh, retaining only exposed skin."""
 from pathlib import Path
-import json, re
+import json, os, re
 import numpy as np
 from scipy.spatial import cKDTree
+from scipy.ndimage import gaussian_filter
 from scipy.spatial.transform import Rotation
 from PIL import Image, ImageDraw, ImageFilter
 from fetch_hand import CACHE
 from fetch_resident import store
+from resident_appearance import cloth_grade,fitted_head,hair_finish,sculpt,skin_finish
 root=Path(__file__).resolve().parents[1]
 art=root/'artwork/mirror';art.mkdir(parents=True,exist_ok=True)
 
@@ -46,11 +48,17 @@ def proxy(path,base):
     return rows,delete,np.asarray(points)
 
 v,uv,faces,faces_uv=obj(CACHE/'base.obj',True)
+v=sculpt(v)
+fit=None
+if not os.environ.get("AFTERLIGHT_UNFITTED_HEAD"):
+    v,fit=fitted_head(v,art/'ResidentFit.json')
 rig=json.loads((CACHE/'default.mhskel').read_text(encoding='utf8'))
 original=rig['bones'];blood=json.loads((CACHE/'default_weights.mhw').read_text(encoding='utf8'))['weights']
 bones=['root']+[f'spine0{i}' for i in [5,4,3,2,1]]+['neck01','neck02','neck03','head']
 for side in ['R','L']:
     bones+= [s+'.'+side for s in ['clavicle','shoulder01','upperarm01','upperarm02','lowerarm01','lowerarm02','wrist','pelvis','upperleg01','upperleg02','lowerleg01','lowerleg02','foot']]
+    bones += [name for name in original if name.endswith('.'+side) and name.startswith(('metacarpal','finger'))]
+    bones += [f'{name}.{side}' for name in ('eye','orbicularis03','orbicularis04')]
 def ancestor(name):
     while name is not None and name not in bones:name=original[name].get('parent') if name in original else None
     return name
@@ -101,35 +109,73 @@ def save_part(name,points,tex,face,face_uv,w):
     top=np.argsort(w[ids],axis=1)[:,::-1][:,:4]
     values=np.take_along_axis(w[ids],top,axis=1)
     values/=np.maximum(values.sum(1,keepdims=True),1e-8)
-    data['parts'].append({'name':name,'vertices':posed(points,w)[ids].round(6).tolist(),'faces':[[mapping[i] for i in f] for f in face],
+    vertices=posed(points,w)[ids]
+    if name=='WardrobeLower':
+        pelvis=np.clip((vertices[:,1]-.30)/.68,0.,1.)
+        vertices[:,2]-=.35*pelvis**2
+    data['parts'].append({'name':name,'vertices':vertices.round(6).tolist(),'faces':[[mapping[i] for i in f] for f in face],
        'uv':tex,'face_uv':face_uv,'joints':top.tolist(),'weights':values.round(5).tolist()})
     print(name,len(ids),len(face))
 def texture(src,dst,edge,alpha=False):
     im=Image.open(src).convert('RGBA' if alpha else 'RGB')
     im.thumbnail((edge,edge),Image.Resampling.LANCZOS)
+    if dst=='Hair':
+        rgba=np.array(im,dtype=np.float64)
+        value=rgba[:,:,:3]@np.array([.2126,.7152,.0722])
+        midpoint=np.median(value[rgba[:,:,3]>180])
+        variation=np.clip((value/max(midpoint,1.))**.54,.59,1.52)
+        rgba[:,:,:3]=variation[:,:,None]*np.array([40.,32.,26.])
+        im=Image.fromarray(np.uint8(rgba))
+    if dst=='Eyes':
+        rgb=np.asarray(im,dtype=np.float64)/255.
+        red,green,blue=rgb.transpose(2,0,1)
+        iris=np.clip((red-green-.052)*7.8,0.,1.)*np.clip((.60-green)*6.,0.,1.)
+        tint=np.array([.60,.67,.77])
+        im=Image.fromarray(np.uint8(np.clip(rgb*(1.-iris[:,:,None]*(1.-tint)),0.,1.)*255.))
+    if dst=='Wardrobe':
+        im=cloth_grade(im)
     if alpha:im.save(art/(dst+'.png'),optimize=True)
     else:im.save(art/(dst+'.jpg'),quality=92,subsampling=0)
-parts=[('Wardrobe','clothes/male_casualsuit05','male_casualsuit05'),('Boots','clothes/shoes01','shoes01'),('Hair','hair/short02','short02'),('Brows','eyebrows/eyebrow004','eyebrow004'),('Eyes','eyes/low-poly','low-poly')]
+parts=[('Wardrobe','clothes/male_casualsuit05','male_casualsuit05'),('Boots','clothes/shoes01','shoes01'),('Hair','hair/short04','short04'),('Brows','eyebrows/eyebrow004','eyebrow004'),('Eyes','eyes/low-poly','low-poly')]
 for name,folder,prefix in parts:
     base=store/folder
     points,uvs,ff,fu=obj(base/(prefix+'.obj'))
     rows,deleted,fitted=proxy(base/(prefix+'.mhclo'),v)
     if len(points)==len(fitted):points=fitted
+    if name=='Hair':
+        cap=metres(points)
+        u,y,z=cap.T
+        weight=np.clip((y-1.65)/.10,0.,1.)*np.clip((.11-np.abs(u))/.067,0.,1.)
+        swell=.004+.0055*np.sin(u*68.+z*37.)+.0028*np.cos(u*93.-z*64.)
+        points[:,1]+=weight*swell*10.
+        points[:,0]+=(weight*.0055+weight*.002*np.cos(z*80.))*10.
     if name in ['Wardrobe','Boots']:outline.update(deleted)
-    if name in ['Hair','Eyes','Brows']:
+    if name in ['Hair','Brows']:
         w=np.zeros((len(points),len(bones)));w[:,bones.index('head')]=1
+    elif name=='Eyes':
+        w=np.zeros((len(points),len(bones)))
+        w[points[:,0]<0,bones.index('eye.R')]=1
+        w[points[:,0]>=0,bones.index('eye.L')]=1
     elif len(rows)==len(points):
         ix=np.asarray([p[0] for p in rows]);blend=np.clip(np.asarray([p[1] for p in rows]),0.,1.)
         blend/=np.maximum(blend.sum(1,keepdims=True),1e-7)
         w=np.sum(weights[ix]*blend[:,:,None],axis=1)
     else:w=weights[valid[tree.query(points)[1]]]
     save_part(name,points,uvs,ff,fu,w)
+    if name=='Wardrobe':
+        # A shared-skin first-person view excludes sleeves and collar, which
+        # occupy the eye camera's space, while retaining the entire lower body.
+        trousers=[i for i,f in enumerate(ff) if max(points[f,1])<.95 and max(abs(points[f,0]))<2.75]
+        save_part('WardrobeLower',points,uvs,[ff[i] for i in trousers],[fu[i] for i in trousers],w)
     if name=='Eyes':texture(store/'eyes/materials/brown_eye.png','Eyes',768)
     elif name=='Brows':texture(base/(prefix+'.png'),'Brows',512,True)
     else:
         texture(base/(prefix+'_diffuse.png'),name,1536 if name in ['Wardrobe','Hair'] else 768,name=='Hair')
         normal=base/(prefix+'_normal.png')
         if normal.exists():texture(normal,name+'Normal',1024)
+        if name=='Hair' and fit:
+            image=Image.open(art/'Hair.png').convert('RGBA')
+            hair_finish(image,metres(points),uvs,ff,fu,art/'ResidentConcept.png',fit).save(art/'Hair.png',optimize=True)
 # Exposed head, neck and hands only. Do not ship covered skin or its atlas.
 keep=[]
 for i,f in enumerate(faces):
@@ -143,5 +189,15 @@ mask=Image.new('L',skin.size);draw=ImageDraw.Draw(mask)
 for f in tu:draw.polygon([(uv[k][0]*(skin.width-1),(1-uv[k][1])*(skin.height-1)) for k in f],fill=255)
 mask=mask.filter(ImageFilter.MaxFilter(15))
 skin=Image.composite(skin,Image.new('RGB',skin.size,(145,105,86)),mask)
+skin=skin_finish(skin,metres(v),uv,ff,tu,art/'ResidentConcept.png',art/'ResidentSkinRough.jpg',fit)
 skin.save(art/'ResidentSkin.jpg',quality=94)
+# Isolate the high frequencies of the photographic skin to carry pores and
+# small creases without converting makeup or large shadows into geometry.
+lum=np.asarray(skin.convert('L'),dtype=np.float64)/255.
+pore=gaussian_filter(lum-gaussian_filter(lum,2.6),.65)
+pore*=np.asarray(mask,dtype=np.float64)/255.
+gy,gx=np.gradient(pore)
+normal=np.dstack((-gx*1.85,-gy*1.85,np.ones_like(lum)))
+normal/=np.linalg.norm(normal,axis=2,keepdims=True)
+Image.fromarray(np.uint8(np.clip(normal*.5+.5,0.,1.)*255)).save(art/'ResidentSkinNormal.jpg',quality=95,subsampling=0)
 (store/'resident-mesh.json').write_text(json.dumps(data,separators=(',',':')),encoding='utf8')

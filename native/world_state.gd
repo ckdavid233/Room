@@ -12,9 +12,9 @@ const HINTS := ["清晨铺好床，让枕边进入画面。", "午后放下百�
 var data := {
 	"hour": 1, "day": 1, "made": false, "lamp": false, "blinds": false,
 	"chair": false, "vinyl": false, "quality": 3, "sound": true, "sensitivity": 1,
-	"stamps": [], "prints": {}, "props": {}, "pose": [], "terminal_solved": false, "archive": {}, "cloth":[],
-	"weather":0,"forecast":0,"vent":false,"record_side":0,"hand":true,"temporal":true,"shade":{},"silver":{},"bird":{},
-	"recorder":false,"takes":[],"score_file":"","tea":{},"camera_profile":{},"shots":{},"harbour":{},"drapes":[0.,0.],"deck":{},"optics":{},"post":{},"task_light":{},"chronometer":{},"boatyard":{},"home":{}
+	"stamps": [], "prints": {}, "props": {}, "pose": [], "terminal_solved": false, "archive": {}, "cloth":[], "linen_alignment":0,
+	"weather":0,"forecast":0,"vent":false,"record_side":0,"hand":true,"temporal":true,"head_motion":2,"mirror_detail":1,"shade":{},"silver":{},"bird":{},
+	"recorder":false,"takes":[],"score_file":"","tea":{},"camera_profile":{},"shots":{},"harbour":{},"drapes":[0.,0.],"deck":{},"optics":{},"post":{},"task_light":{},"chronometer":{},"boatyard":{},"home":{},"ritual":{}
 }
 var config := ConfigFile.new()
 
@@ -35,8 +35,11 @@ func restore() -> void:
 			var value = config.get_value("room", key, data[key])
 			if typeof(value) == typeof(data[key]):
 				data[key] = value
+	data.linen_alignment = 0 if data.made else clampi(data.linen_alignment, 0, 2)
 	data.hour = clampi(data.hour, 0, 3)
 	data.quality = clampi(data.quality, 0, 3)
+	data.head_motion = clampi(int(data.head_motion), 0, 2)
+	data.mirror_detail = clampi(int(data.mirror_detail), 0, 2)
 	data.weather=clampi(data.weather,0,1)
 	data.forecast=clampi(data.forecast,0,2)
 	data.record_side=clampi(data.record_side,0,1)

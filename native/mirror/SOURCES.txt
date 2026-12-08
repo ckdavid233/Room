@@ -1,5 +1,5 @@
-The clothed room resident derives from MakeHuman's CC0 core mesh, default skeleton, skin and system asset pack. Wardrobe and appearance include male_casualsuit05, shoes01, short02, low-poly eyes with brown iris and eyebrow004.
+The clothed room resident derives from MakeHuman's CC0 core mesh, default skeleton, skin and system asset pack. Wardrobe and appearance include male_casualsuit05, shoes01, short04, low-poly eyes with brown iris and eyebrow004.
 https://www.makehumancommunity.org/about/license.html
 https://www.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
 
-Blender assembly, integration with the resident's skeleton, hand contact, procedural movement, arched mirror, surface patina, frame, door and hardware were prepared for Afterlight. The mirror's live image is rendered at runtime.
+Afterlight added original character concept art, facial and body sculpting, projected skin detail, short stubble, the fitted groom, wardrobe recoloring, articulated eyelids and hands, and planted-foot locomotion. The arched mirror, surface patina, frame, door and hardware were prepared for Afterlight. The mirror's live image is rendered at runtime.

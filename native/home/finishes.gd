@@ -1,12 +1,12 @@
 extends RefCounted
 const SCANS := {
-	"Chalk":["home/paint",.57,.085,1.], "Oak":["surfaces/parquet",.52,.44,.86],
+	"Chalk":["home/paint",.65,.073,1.], "Oak":["surfaces/parquet",.52,.35,.94],
 	"Walnut":["surfaces/walnut",1.38,.41,.68], "SmokedOak":["surfaces/walnut",1.43,.29,.88], "QuarterOak":["surfaces/walnut",.91,.21,.87],
-	"Saddle":["home/saddle",1.12,.16,1.], "Terrazzo":["home/aggregate",.54,.22,1.],
+	"Saddle":["home/saddle",1.12,.135,1.], "Terrazzo":["home/aggregate",.54,.19,1.],
 	"WetStone":["home/aggregate",.58,.27,1.], "Marble":["home/honed",.59,.14,.92],
 	"OutdoorOak":["surfaces/walnut",1.42,.47,.93], "CottonThrow":["home/unbleached",2.71,.54,1.0], "RustStripe":["home/unbleached",2.71,.54,1.0],
 	"Oatmeal":["home/unbleached",2.90,.68,.98], "Indigo":["home/unbleached",3.12,.56,.96],
-	"Fern":["home/unbleached",2.9,.55,.93], "Terry":["home/unbleached",4.8,.88,.98]
+	"Fern":["home/unbleached",2.9,.55,.93], "Terry":["home/unbleached",4.8,.88,.98], "FloorShade":["home/unbleached",2.90,.48,.98]
 }
 var materials:Dictionary={}
 func setup(model:Node3D) -> void:
@@ -35,12 +35,23 @@ func setup(model:Node3D) -> void:
 						m.albedo_color=Color.WHITE
 					if key in ["Chalk","Oatmeal","Saddle","Fern","Indigo","Terry"]:
 						m.metallic_specular=.20 if key=="Saddle" else .12
-					if key in ["CottonThrow","RustStripe","Oatmeal","Terry"]:
+					if key in ["CottonThrow","RustStripe","Oatmeal","Terry","FloorShade"]:
 						m.cull_mode=BaseMaterial3D.CULL_DISABLED
+					if key=="FloorShade":
+						# Use the original weave for a modest transmission proxy. No added light.
+						m.metallic_specular=.10
+						m.emission_enabled=true
+						m.emission_operator=BaseMaterial3D.EMISSION_OP_MULTIPLY
+						m.emission_texture=m.albedo_texture
+						m.emission=Color("#ffd6a5")
+						m.emission_energy_multiplier=0.
 					if key=="Marble" or key=="Walnut":
 						m.clearcoat_enabled=true
-						m.clearcoat=.14
-						m.clearcoat_roughness=.28
+						m.clearcoat=.085 if key=="Marble" else .105
+						m.clearcoat_roughness=.34
+				elif key.begins_with("Glaze"):
+					m.metallic_specular=.38
+					m.roughness=.31+float(key.right(1).to_int())*.022
 				elif key=="Kilim":
 					m.albedo_texture=preload("res://surfaces/ushak-wool.jpg")
 					m.normal_enabled=true

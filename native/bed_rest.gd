@@ -31,6 +31,16 @@ func make_pillow() -> void:
 	pillow=room.finish.part("亚麻大枕 · 左")
 	if not pillow or not pillow.mesh:return
 	var old:Mesh=pillow.mesh
+	# Keep the underside resting on the mattress, with a soft uplift around the head.
+	var low:=INF
+	var high:=-INF
+	for surface in old.get_surface_count():
+		var sample:PackedVector3Array=old.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+		for vertex in sample:
+			var y:=pillow.to_global(vertex).y
+			low=minf(low,y)
+			high=maxf(high,y)
+	var height:=maxf(.012,high-low)
 	var shaped:=ArrayMesh.new()
 	shaped.blend_shape_mode=Mesh.BLEND_SHAPE_MODE_RELATIVE
 	shaped.add_blend_shape("HeadRest")
@@ -45,8 +55,11 @@ func make_pillow() -> void:
 			var world:=pillow.to_global(verts[i])
 			var dx:=world.x-PILLOW.x
 			var dz:=world.z-PILLOW.z
-			var weight:=exp(-dx*dx/.032-dz*dz/.022)
-			offset[i]=pillow.global_basis.inverse()*Vector3(dx*.15*weight,-.053*weight,dz*.14*weight)
+			var radius:=dx*dx/.032+dz*dz/.022
+			var weight:=exp(-radius)
+			var top:=smoothstep(.16,.76,(world.y-low)/height)
+			var loft:=.008*exp(-pow((radius-1.36)/.49,2.))*(1.-weight)
+			offset[i]=pillow.global_basis.inverse()*Vector3(dx*.17*weight,loft-.053*weight,dz*.16*weight)*top
 		morph[Mesh.ARRAY_VERTEX]=offset
 		if arrays[Mesh.ARRAY_NORMAL]!=null:
 			var zero:=PackedVector3Array()
@@ -62,7 +75,10 @@ func make_pillow() -> void:
 
 func get_in() -> void:
 	if active or room.mode not in ["rest","play"]:return
-	room.linen.release()
+	if room.linen.making:
+		room.hud.tell("等被面落平再躺下。")
+		return
+	room.linen.release(false)
 	var linen=room.linen
 	if linen.ready_rig:
 		if not is_equal_approx(linen.current_pose,room.poses.bed):linen.reset(false)

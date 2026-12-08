@@ -9,6 +9,9 @@ var path_moving:=false
 var still:=1.
 var age:=0.
 var interval:=0.
+var over_budget_for:=0.
+var under_budget_for:=0.
+var fixed_scale:=0.
 var gpu:=0.
 var cpu:=0.
 var avg_gpu:=0.
@@ -31,7 +34,18 @@ func setup(game) -> void:
 	RenderingServer.viewport_set_measure_render_time(handle,true)
 	history.resize(120)
 	last_cam=room.camera.global_transform
+	fixed_scale=qa_fixed_scale(OS.get_cmdline_user_args())
 	configure()
+
+## Fixed QA scale is intentionally unavailable in ordinary player sessions.
+## It makes two passes of the same walk comparable without altering saves.
+static func qa_fixed_scale(args:PackedStringArray) -> float:
+	if not args.has("--qa"):return 0.
+	for arg in args:
+		if arg.begins_with("--fixed-scale="):
+			var value:=arg.trim_prefix("--fixed-scale=")
+			if value.is_valid_float():return clampf(value.to_float(),.25,1.)
+	return 0.
 
 func configure() -> void:
 	if not room:return
@@ -42,10 +56,13 @@ func configure() -> void:
 	port.fsr_sharpness=.28 if room.s.temporal else .44
 	viewport_scale=room.resolution_ceiling
 	if q==1:viewport_scale=minf(viewport_scale,.86)
+	if fixed_scale>0.:viewport_scale=fixed_scale
 	port.scaling_3d_scale=viewport_scale
 	age=0.
 	interval=0.
 	avg_gpu=0.
+	over_budget_for=0.
+	under_budget_for=0.
 	path_moving=false
 	still=1.
 	last_cam=room.camera.global_transform
@@ -63,8 +80,9 @@ func apply_movement(moving:bool) -> void:
 	room.env.set("rtgi_max_bounces",2 if moving else 4)
 	room.env.set("rtgi_resolution_scale",.76 if moving else 1.)
 	room.env.set("rtgi_fpt_reference",not moving)
-	viewport_scale=room.resolution_ceiling*(.85 if moving else 1.)
-	port.scaling_3d_scale=viewport_scale
+	if fixed_scale<=0.:
+		viewport_scale=room.resolution_ceiling*(.85 if moving else 1.)
+		port.scaling_3d_scale=viewport_scale
 
 func _process(dt:float) -> void:
 	if not room or not room.ready_for_play or dt<=0.:return
@@ -95,26 +113,41 @@ func _process(dt:float) -> void:
 			triangles=RenderingServer.viewport_get_render_info(handle,RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE,RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
 			device_mb=RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)/1048576.
 			room.hud.queue_redraw()
-	if not navigating or room.quality_in_use not in [1,3] or dt>.14:return
+	if not navigating or room.quality_in_use not in [1,3] or fixed_scale>0.:return
+	select_scale(dt,gpu,room.quality_in_use==3,float(room.resolution_ceiling))
+
+func select_scale(dt:float,gpu_ms:float,fine:bool,ceiling:float) -> void:
+	# Frame delta includes loading, CPU spikes and presentation waits. It cannot
+	# replace a real GPU sample: reducing render scale won't fix those stalls.
+	if dt<=0. or dt>.14 or not is_finite(gpu_ms) or gpu_ms<=.2:
+		over_budget_for=0.
+		under_budget_for=0.
+		return
 	age+=dt
 	if age<.8:return
-	var measured:=gpu if gpu>.2 else dt*1000.
-	avg_gpu=measured if avg_gpu<.01 else lerpf(avg_gpu,clampf(measured,3.,60.),1.-exp(-dt*2.2))
+	var measured:=clampf(gpu_ms,3.,60.)
+	avg_gpu=measured if avg_gpu<.01 else lerpf(avg_gpu,measured,1.-exp(-dt*2.2))
 	interval+=dt
-	if interval<2.55:return
-	interval=0.
-	var fine:bool=room.quality_in_use==3
 	var target_ms:=26.5 if fine else 16.5
-	var lower:=minf(room.resolution_ceiling,.65 if fine else .51)
+	over_budget_for=over_budget_for+dt if avg_gpu>target_ms*1.09 else 0.
+	under_budget_for=under_budget_for+dt if avg_gpu<target_ms*.84 else 0.
+	# Respond to sustained load earlier, not to individual frames. Require a
+	# longer stretch of spare headroom before raising resolution again.
+	var lower:=minf(ceiling,.65 if fine else .51)
 	var proposal:=viewport_scale
-	if avg_gpu>target_ms*1.09:
+	if interval>=.85 and over_budget_for>=.45:
 		proposal=maxf(viewport_scale-.09,viewport_scale*sqrt(target_ms/avg_gpu))
-	elif avg_gpu<target_ms*.84:
+	elif interval>=2.55 and under_budget_for>=1.25:
 		proposal=minf(viewport_scale+.045,viewport_scale*sqrt(target_ms*.95/avg_gpu))
-	var scale_:=clampf(snappedf(proposal,1./32.),lower,room.resolution_ceiling)
+	else:
+		return
+	var scale_:=clampf(snappedf(proposal,1./32.),lower,ceiling)
 	if absf(scale_-viewport_scale)>.021:
 		viewport_scale=scale_
 		port.scaling_3d_scale=scale_
+	interval=0.
+	over_budget_for=0.
+	under_budget_for=0.
 
 func draw(ui) -> void:
 	if not display:return

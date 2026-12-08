@@ -15,7 +15,7 @@ foreach ($target in 'release','debug') {
 & $engine.FullName --headless --path $native --import
 if ($LASTEXITCODE -ne 0) { throw 'Asset import failed.' }
 $checkLog = Join-Path $env:TEMP ('Afterlight-build-' + [guid]::NewGuid().ToString('N') + '.log')
-& $engine.FullName --headless --path $native --log-file $checkLog --quit-after 8 -- --qa --study
+& $engine.FullName --headless --path $native --log-file $checkLog --max-fps 60 --quit-after 2400 -- --qa --study --startup-check
 if ($LASTEXITCODE -ne 0 -or (Select-String -LiteralPath $checkLog -Pattern '^(SCRIPT ERROR|ERROR):' -Quiet) -or -not (Select-String -LiteralPath $checkLog -SimpleMatch 'AFTERLIGHT READY' -Quiet)) { throw 'Native project smoke check failed.' }
 $staged = Join-Path $game ('Afterlight-build-' + [guid]::NewGuid().ToString('N') + '.exe')
 & $engine.FullName --headless --path $native --export-release 'Windows Desktop' $staged

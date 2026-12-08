@@ -5,6 +5,7 @@ extends Control
 signal solved
 signal archive_order_changed(new_order:Array)
 signal archive_publish_requested
+signal night_audit_requested
 
 const STORE := "user://terminal.cfg"
 const CANVAS := Vector2(1024, 576)
@@ -37,7 +38,7 @@ const CIRCUITS := [
 	},
 ]
 
-enum Page { DESKTOP, PUZZLE, ALBUM, ARCHIVE, TAPES, HARBOUR, OPTICS, HOME }
+enum Page { DESKTOP, PUZZLE, ALBUM, ARCHIVE, TAPES, HARBOUR, OPTICS, HOME, NIGHT_AUDIT }
 var ledger
 var harbour=preload("res://harbour/application.gd").new()
 var optics=preload("res://optics/workbench.gd").new()
@@ -300,6 +301,10 @@ func key(code: int) -> void:
 		_set_page(Page.TAPES)
 	elif page==Page.DESKTOP and code==KEY_N:
 		_set_page(Page.HARBOUR)
+	elif page==Page.NIGHT_AUDIT and code in [KEY_ENTER,KEY_KP_ENTER]:
+		night_audit_requested.emit()
+	elif page==Page.DESKTOP and code==KEY_Y:
+		_set_page(Page.NIGHT_AUDIT)
 	elif page==Page.DESKTOP and code==KEY_H:
 		_set_page(Page.HOME)
 	elif page==Page.HOME:
@@ -355,6 +360,10 @@ func pointer(uv: Vector2) -> void:
 		elif Rect2(777,317,217,87).has_point(p):_set_page(Page.HARBOUR)
 		elif Rect2(55,407,327,64).has_point(p):_set_page(Page.OPTICS)
 		elif Rect2(395,407,300,64).has_point(p):_set_page(Page.HOME)
+		elif Rect2(695,409,279,61).has_point(p):_set_page(Page.NIGHT_AUDIT)
+	elif page==Page.NIGHT_AUDIT:
+		if Rect2(77,413,282,63).has_point(p):night_audit_requested.emit()
+		elif Rect2(396,413,238,63).has_point(p):_set_page(Page.DESKTOP)
 	elif page==Page.HOME:ledger.click(p)
 	elif page==Page.OPTICS:
 		optics.click(p)
@@ -407,7 +416,9 @@ func _draw() -> void:
 	if regular == null:
 		return
 	draw_set_transform(Vector2.ZERO, 0.0, size / CANVAS)
-	if page==Page.HOME and ledger:
+	if page==Page.NIGHT_AUDIT:
+		_draw_night_audit()
+	elif page==Page.HOME and ledger:
 		ledger.draw()
 	elif page == Page.PUZZLE:
 		_draw_puzzle()
@@ -430,7 +441,7 @@ func _draw_bar() -> void:
 	draw_rect(Rect2(0, 0, CANVAS.x, 41), Color("#0d1f2e"))
 	draw_circle(Vector2(27, 21), 5, MINT, true, -1, true)
 	_label("栖间  /  DESK", 45, 27, 17, CREAM, bold)
-	var title:String={Page.DESKTOP:"工作台",Page.ARCHIVE:"渡口档案",Page.TAPES:"声音工作台",Page.HARBOUR:"夜班渡口",Page.OPTICS:"光学工坊",Page.HOME:"住户簿"}.get(page,"余光")
+	var title:String={Page.DESKTOP:"工作台",Page.ARCHIVE:"渡口档案",Page.TAPES:"声音工作台",Page.HARBOUR:"夜班渡口",Page.OPTICS:"光学工坊",Page.HOME:"住户簿",Page.NIGHT_AUDIT:"夜间校验"}.get(page,"余光")
 	_label(title,194,27,16,MUTED)
 	_label(clock_text, 940, 27, 18, CREAM, mono)
 
@@ -533,6 +544,9 @@ func _draw_desktop() -> void:
 	_rounded(Rect2(407,416,256,43),5,Color("#d1d9c0"))
 	_label("住户簿",426,444,19,INK,bold)
 	_label("灯光记忆    H",531,443,15,Color("#42544e"),mono)
+	_rounded(Rect2(692,416,279,43),3,Color("#41302d"))
+	_label("夜间校验",711,444,19,CREAM,bold)
+	_label("独立故事    Y",842,443,15,Color("#e9cb9d"),mono)
 	var complete := 0
 	for score in best:
 		if score > 0:
@@ -540,6 +554,19 @@ func _draw_desktop() -> void:
 	_label("反射镜手记", 64, 535, 17)
 	_label("%d / 3" % complete, 177, 535, 17, MINT, mono)
 
+
+func _draw_night_audit() -> void:
+	draw_rect(Rect2(0,41,1024,535),Color("#211f1e"))
+	draw_line(Vector2(79,147),Vector2(939,145),Color("#826c58"),1.,true)
+	_label("存档外的独立故事",80,123,18,Color("#ceb79a"),mono)
+	_label("夜 间 校 验",77,219,53,CREAM,serif)
+	_label("刚刚熄灯的屋子里，有三件东西不在该在的地方。",80,275,22,CREAM)
+	_label("在熟悉的格局里核对线索，再回到这台电脑。",80,318,20,Color("#d7c4a9"))
+	_label("含昏暗环境与环境音，不修改你的住宅存档；Esc 随时退出。",80,357,17,Color("#ddbc92"))
+	_rounded(Rect2(77,413,282,63),5,Color("#d0ad7f"))
+	_label("进入夜间校验   Enter",96,452,22,INK,bold)
+	_rounded(Rect2(396,413,238,63),5,Color("#433733"))
+	_label("返回工作台",417,452,21,CREAM)
 
 func _draw_archive() -> void:
 	var story=preload("res://archive/ferry_story.gd")

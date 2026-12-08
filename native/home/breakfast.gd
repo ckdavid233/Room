@@ -7,8 +7,11 @@ var frying:=AudioStreamPlayer3D.new()
 var sink:=AudioStreamPlayer3D.new()
 var shell_player:=AudioStreamPlayer3D.new()
 var heat_acc:=0.
+var water_fx:=preload("res://home/faucet_water.gd").new()
 func setup(h) -> void:
 	home=h
+	water_fx.hide()
+	home.add_child(water_fx)
 	steam=home.room.tea.steam(.22,.32)
 	steam.reparent(home)
 	steam.position=Vector3(7.425,1.129,-5.08)
@@ -107,7 +110,8 @@ func refresh() -> void:
 	home.item("PanEgg").visible=d.stage=="frying"
 	home.item("ServedEgg").visible=d.stage=="served"
 	home.item("HobIndicator").visible=d.heat>0
-	home.item("RunningWater").visible=d.tap
+	home.item("RunningWater").visible=false
+	water_fx.set_running(bool(d.tap),d.stage=="sink")
 	var lit:StandardMaterial3D=home.finishes.materials.get("LitHob")
 	if lit:
 		lit.emission=Color("#ff6237")

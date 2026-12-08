@@ -1,6 +1,13 @@
 extends Node3D
 const PLAN=preload("res://home/floorplan.gd")
 const HINGES:={"door":["PocketLeaf",1.122],"bathdoor":["BathLeaf",.959],"fridge":["FridgeLeaf",1.70],"balcony":["LoggiaDoor",1.36],"oven":["OvenLeaf",1.43]}
+const HANDLES:={
+	"door": Vector3(.030,1.030,-.451),
+	"bathdoor": Vector3(.029,1.030,-.379),
+	"fridge": Vector3(-.710,1.270,.073),
+	"balcony": Vector3(-.642,1.124,-.069),
+	"oven": Vector3(.006,.458,.063),
+}
 const STAGES:=["empty","raw","prepped","frying","served","dish","sink"]
 const BREAKFAST_KEYS:=["eggs","board","hob","plate","tap"]
 var room
@@ -18,6 +25,7 @@ var frac:Dictionary={}
 var leaves:Dictionary={}
 var stalled:Dictionary={}
 var shower_sound:=AudioStreamPlayer3D.new()
+var washroom_life=preload("res://home/washroom_life.gd").new()
 var water:GPUParticles3D
 var wetness:=0.
 var applied_wetness:=-1.
@@ -33,7 +41,8 @@ var seat_base:=Vector2.ZERO
 var pan_anim:Tween
 var last_portal_minute:=-1
 var steam:MeshInstance3D
-func setup(game) -> void:
+var cold_storage=preload("res://home/fridge_storage.gd").new()
+func setup(game,prepared:PackedScene) -> void:
 	room=game
 	d=room.s.home
 	d.merge({"circuits":{},"levels":{},"door":true,"bathdoor":true,"balcony":false,"oven":false,"fridge":false,"tv":0,"tap":false,"shower":false,"stage":"empty","heat":0,"cook":0.,"flipped":false,"result":"","meals":0,"last_meal":"","wet":0.},false)
@@ -45,7 +54,7 @@ func setup(game) -> void:
 	for key in lighting.CIRCUITS:
 		d.circuits[key]=clampi(int(d.circuits.get(key,3 if key in ["Strip"] else 0)),0,3)
 		d.levels[key]=clampi(int(d.levels.get(key,3)),1,3)
-	model=preload("res://home/house.glb").instantiate()
+	model=prepared.instantiate()
 	add_child(model)
 	for piece:MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):nodes[str(piece.name)]=piece
 	finishes.setup(model)
@@ -66,9 +75,13 @@ func setup(game) -> void:
 	kitchen.setup(self)
 	add_child(household)
 	household.setup(self)
+	add_child(cold_storage)
+	cold_storage.setup(self)
 	add_child(loggia)
 	loggia.setup(self)
 	make_shower()
+	add_child(washroom_life)
+	washroom_life.setup(self)
 	refresh_appliances()
 func item(key:String) -> MeshInstance3D:return nodes[key]
 func block(p:Vector3,size_:Vector3,key:="") -> StaticBody3D:
@@ -110,8 +123,10 @@ func solid_furniture() -> void:
 	block(Vector3(1.84,1.5,-5.61),Vector3(2.85,3.12,.12))
 	block(Vector3(1.84,2.99,-4.23),Vector3(2.85,.08,2.74))
 	block(Vector3(6.42,3.06,-1.2),Vector3(6.32,.12,8.8))
-	for span in [Vector2(3.39,7.087),Vector2(7.794,8.60)]:
+	for span in [Vector2(3.39,5.727),Vector2(6.365,7.087),Vector2(7.794,8.60)]:
 		block(Vector3((span.x+span.y)*.5,.43,-5.22),Vector3(span.y-span.x,.85,.61))
+	# Sink floor support is independent of the tall cupboard shells.
+	block(Vector3(6.045,.716,-5.203),Vector3(.603,.047,.389))
 	block(Vector3(7.44,.207,-5.181),Vector3(.68,.043,.57))
 	block(Vector3(7.44,.394,-5.17),Vector3(.48,.022,.313))
 	hit(Vector3(7.44,.803,-4.86),Vector3(.65,.105,.093),"thermostat")
@@ -129,13 +144,15 @@ func solid_furniture() -> void:
 	block(Vector3(4.10,.82,2.68),Vector3(.086,1.64,.086),"light_Floor")
 	block(Vector3(4.10,1.53,2.68),Vector3(.46,.37,.46),"light_Floor")
 	block(Vector3(1.91,.53,-3.13),Vector3(1.01,.60,.46))
-	block(Vector3(2.41,.24,-5.015),Vector3(.42,.48,.62),"flush")
-	block(Vector3(2.41,.55,-5.39),Vector3(.80,1.10,.36),"flush")
+	block(Vector3(2.41,.24,-5.015),Vector3(.42,.48,.62),"toilet")
+	block(Vector3(2.41,.55,-5.39),Vector3(.80,1.10,.36))
 	block(Vector3(1.53,.60,-5.17),Vector3(.094,1.20,.75))
 	# The refrigerator is hollow: pick rays can reach the food only through its open door.
 	for x in [8.62,9.37]:block(Vector3(x,1.13,-5.15),Vector3(.067,2.25,.78))
 	block(Vector3(8.995,1.13,-5.48),Vector3(.71,2.16,.055))
-	for y in [.092,.34,.73,1.09,1.46,1.85,2.23]:block(Vector3(8.995,y,-5.135),Vector3(.68,.033,.61))
+	for y in [.092,.34,.73,1.09,1.46,1.85,2.23]:
+		var rack:=block(Vector3(8.995,y,-5.135),Vector3(.68,.033,.61))
+		rack.set_meta("fridge_shelf",y)
 	hit(Vector3(8.97,1.20,-4.969),Vector3(.52,.17,.27),"eggs")
 	hit(Vector3(5.24,.996,-3.23),Vector3(.55,.15,.35),"board")
 	hit(Vector3(7.61,.981,-5.17),Vector3(.83,.17,.53),"hob")
@@ -261,7 +278,9 @@ func prompt(action:String) -> String:
 	if key=="thermostat" or key=="roast":return household.oven.prompt(key)
 	if key=="swatches":return "E   翻看材质样册，换一套沙发"
 	if key in ["kettle","filter"]:return household.coffee.guide(key)
+	if key=="cold_milk":return cold_storage.prompt()
 	if key in BREAKFAST_KEYS:return kitchen.prompt(key)
+	if key in washroom_life.KEYS:return washroom_life.prompt(key)
 	match key:
 		"oven":return "E   "+("合上烤箱门" if d.oven else "拉开烤箱门")
 		"door","bathdoor":return "E   "+("合上" if d[key] else "推开")+("卧室移门" if key=="door" else "浴室移门")
@@ -272,20 +291,31 @@ func prompt(action:String) -> String:
 		"patioseat":return "E   坐到阳台听院子里的声音"
 		"lantern":return "E   "+("熄灭" if d.lantern else "点亮")+"阳台提灯"
 		"shower":return "E   "+("关上花洒" if d.shower else "打开花洒")
-		"flush":return "E   按下冲水钮"
+
 	return ""
 func use(action:String,alternate:=false) -> void:
 	var key:=action.trim_prefix("home_")
 	if key.begins_with("light_"):
+		var rocker:=item("Rocker"+key.trim_prefix("light_"))
+		room.hands.touch_node(rocker,Vector3.ZERO,"press",.44)
 		lighting.change(key.trim_prefix("light_"),alternate)
 		return
 	if alternate:
-		if key=="thermostat":household.oven.set_timer()
+		if key=="filter":household.coffee.use(key,true)
+		elif key=="thermostat":household.oven.set_timer()
 		if key=="plate":household.pick_plate()
 		if key=="hob":kitchen.cycle_heat()
 		if key=="tv":set_channel(1+int(d.tv)%2)
 		return
+	if key in washroom_life.KEYS:
+		washroom_life.use(key)
+		return
 	if key in HINGES:
+		var leaf:Node3D=leaves[key].model
+		var grip:Vector3=HANDLES[key]
+		if key in ["door","bathdoor"]:
+			grip.x*=signf(leaf.to_local(room.camera.global_position).x)
+		room.hands.touch_node(leaf,grip,"grip",.64)
 		stalled[key]=false
 		d[key]=not d[key]
 		room.sfx("drawer" if key=="fridge" else "wood",leaves[key].model.position+Vector3.UP,-13)
@@ -293,11 +323,12 @@ func use(action:String,alternate:=false) -> void:
 	elif key=="roast":household.oven.take()
 	elif key=="swatches":household.sample_sofa()
 	elif key in ["kettle","filter"]:household.coffee.use(key)
+	elif key=="cold_milk":cold_storage.take()
 	elif key in BREAKFAST_KEYS:kitchen.use(key)
 	elif key=="shower":
 		d.shower=not d.shower
 		refresh_appliances()
-	elif key=="flush":room.sfx("flush",Vector3(2.41,.65,-5.19),-12)
+
 	elif key=="tv":set_channel(0 if d.tv else 1)
 	elif key=="sofa" or key=="patioseat":sit(key)
 	elif key=="lantern":loggia.toggle_lantern()
@@ -320,10 +351,12 @@ func sit(which:="sofa") -> void:
 	seated=true
 	quiet=false
 	room.set_mode("home_sofa")
-	room.sfx("linen",Vector3(4.85,.56,1.20),-10)
+	room.sfx("linen",washroom_life.BOWL if seat_kind=="toilet" else Vector3(4.85,.56,1.20),-17 if seat_kind=="toilet" else -10)
 	var destination:=Transform3D(Basis.IDENTITY,Vector3(4.83,1.12,1.20)).looking_at(Vector3(9.36,1.40,1.13))
 	if seat_kind=="patioseat":
 		destination=Transform3D(Basis.IDENTITY,Vector3(7.08,1.10,4.06)).looking_at(Vector3(7.88,.98,4.84))
+	elif seat_kind=="toilet":
+		destination=Transform3D(Basis.IDENTITY,washroom_life.BOWL+Vector3(0,.72,.105)).looking_at(Vector3(2.41,1.12,-3.48))
 	seat_base=Vector2(destination.basis.get_euler().y,destination.basis.get_euler().x)
 	room.in_transition=true
 	sit_tween=create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -351,12 +384,13 @@ func seat_input(e:InputEvent) -> void:
 		match e.physical_keycode:
 			KEY_E,KEY_ESCAPE:stand()
 			KEY_R:
+				if seat_kind=="toilet":return
 				if seat_kind=="sofa":set_channel(1+int(d.tv)%2)
 				elif d.stage=="served" and household.plate.position.distance_to(Vector3(7.79,.74,4.19))<.72:kitchen.use("plate")
 				else:room.hud.tell("先把盛好的餐盘端来，放在阳台小桌上。")
 			KEY_SPACE:
 				if seat_kind=="sofa":set_channel(0 if d.tv else 1)
-				else:loggia.toggle_lantern()
+				elif seat_kind=="patioseat":loggia.toggle_lantern()
 			KEY_L:
 				if seat_kind=="sofa":household.cinema()
 			KEY_H:quiet=not quiet

@@ -89,6 +89,11 @@ func run(tester,g) -> void:
 	await scene(Vector3(8.66,.008,-1.45),Vector3(4.95,1.20,1.7),"house-afternoon-lounge")
 	await scene(Vector3(7.52,.008,-1.58),Vector3(5.8,1.31,-4.64),"house-afternoon-kitchen")
 	await scene(Vector3(2.95,.008,-3.66),Vector3(1.29,1.41,-4.84),"house-washroom")
+	room.quiet_walk=false
+	await tap(KEY_F7)
+	await tap(KEY_N)
+	t.check(room.hud.ritual_open and room.hud.ritual_state().active,"F7 and N open a voluntary notebook page in the real game")
+	room.quiet_walk=true
 	await t.face(Vector3(2.51,.01,-1.145),Vector3(4.,1.59,-1.145))
 	t.check(await walk_to(Vector3(4.05,0,-1.145),2.),"walk bedroom to kitchen through mesh reveal")
 	t.check(await walk_to(Vector3(4.04,0,-3.73),3.),"walk alongside island")
@@ -106,7 +111,13 @@ func run(tester,g) -> void:
 	await approach(Vector3(8.78,.012,-3.67),Vector3(8.68,1.26,-4.69),"fridge")
 	await wait_real(.81)
 	await approach(Vector3(8.84,.012,-3.90),Vector3(8.91,1.19,-4.97),"eggs")
-	await approach(Vector3(5.27,.01,-4.30),Vector3(5.24,1.01,-3.23),"board")
+	await approach(Vector3(5.27,.01,-4.30),Vector3(5.24,1.01,-3.23),"board",false)
+	var egg_hud_was_quiet:=bool(room.quiet_walk)
+	room.quiet_walk=false
+	await t.settle(2)
+	await t.shot("house-breakfast-raw-guide")
+	room.quiet_walk=egg_hud_was_quiet
+	await tap(KEY_E)
 	await approach(Vector3(7.44,.01,-4.1),Vector3(7.425,.99,-5.08),"hob")
 	t.check(home.d.stage=="frying" and home.item("PanEgg").visible,"meal begins at functioning hob")
 	await tap(KEY_R)
@@ -122,8 +133,27 @@ func run(tester,g) -> void:
 	await t.settle(4);await tap(KEY_F)
 	t.check(home.d.stage=="sink" and not home.household.holding_plate(),"carry and place plate in basin")
 	await approach(Vector3(6.10,.01,-4.03),Vector3(6.05,1.02,-5.21),"tap")
+	t.check(home.kitchen.water_fx.visible and not home.item("RunningWater").visible,"tap draws the new stream instead of the static mesh")
+	await wait_real(.30)
+	t.check(home.kitchen.water_fx.impact.visible and absf(home.kitchen.water_fx.impact.position.y-home.kitchen.water_fx.PLATE_Y)<.004,"stream reaches the dish and enables impact detail")
+	var hud_was_quiet:=bool(room.quiet_walk)
+	room.quiet_walk=false
+	await t.settle(2)
+	await t.shot("house-faucet-running")
+	room.quiet_walk=hud_was_quiet
 	await tap(KEY_E)
 	t.check(home.d.stage=="empty" and home.d.meals==1 and not home.d.tap,"eat, clean and return the plate")
+	t.check(not home.kitchen.water_fx.visible and not home.kitchen.water_fx.running,"closed tap stops all water rendering")
+	var page:Dictionary=room.hud.ritual_state()
+	t.check(page.done.has("meal") and page.done.has("wash") and not page.done.has("drink"),"real breakfast and washing progress the notebook to two of three")
+	var saved=room.Memory.new()
+	saved.restore()
+	t.check(saved.data.ritual.get("done",{}).size()==2,"notebook progress is saved through the real game")
+	room.quiet_walk=false
+	room.hud.notice=""
+	await t.settle(3)
+	await t.shot("house-ritual-progress")
+	room.quiet_walk=true
 	await approach(Vector3(5.73,.01,.70),Vector3(4.80,.46,.74),"sofa")
 	await wait_real(.43)
 	t.check(room.mode=="home_sofa","enter sofa with E")

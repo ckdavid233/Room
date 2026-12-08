@@ -19,13 +19,18 @@ var finger:Variant=null
 var old_pose:Transform3D
 var old_fov:=64.
 var timer:=0.
-var actor_time:=0.
 var update_count:=0
 var visible_to_eye:=false
 var palette:=-1
 var quality:=-1
 var previous_eye:=Vector3(80,80,80)
+var previous_direction:=Vector3.ZERO
 var clarity:=0.
+var stance:=Vector3.ZERO
+var approach:Tween
+var mask_dirty:=false
+var previous_size:=Vector2i.ZERO
+var last_resize:=0.
 
 func setup(game) -> void:
 	room=game
@@ -75,14 +80,16 @@ func setup(game) -> void:
 	resident.setup(room)
 	resident.hide()
 	add_child(scene_copy)
-	room.room_probe.cull_mask&=~(LAYER|resident.LAYER)
+	room.room_probe.cull_mask&=~(LAYER|resident.LAYER|resident.FIRST_PERSON_LAYER)
 
 func ensure_view() -> void:
 	if gate:return
 	gate=SubViewport.new()
-	var height:=704 if room.quality_in_use>0 else 512
+	var height:=528
 	gate.size=Vector2i(roundi(height*W/H),height)
 	gate.world_3d=World3D.new()
+	gate.msaa_3d=Viewport.MSAA_DISABLED
+	gate.use_hdr_2d=true
 	gate.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	room.add_child(gate)
 	resident.reparent(gate,false)
@@ -91,7 +98,7 @@ func ensure_view() -> void:
 	gate.add_child(reflected)
 	reflected.current=true
 	reflected.keep_aspect=Camera3D.KEEP_HEIGHT
-	reflected.cull_mask=room.camera.cull_mask&~LAYER&~(1<<7)|resident.LAYER
+	reflected.cull_mask=room.camera.cull_mask&~LAYER&~(1<<7)&~resident.FIRST_PERSON_LAYER|resident.LAYER
 	var finish:=ColorRect.new()
 	gate.add_child(finish)
 	finish.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -100,7 +107,10 @@ func ensure_view() -> void:
 
 func next_environment() -> void:
 	var id:int=room.s.hour*3+room.s.weather
-	if palette==id and quality==room.quality_in_use:return
+	if palette==id and quality==room.quality_in_use:
+		reflected.environment.ambient_light_energy=room.env.ambient_light_energy
+		reflected.environment.ambient_light_color=room.env.ambient_light_color
+		return
 	palette=id
 	quality=room.quality_in_use
 	var copy:Environment=room.env.duplicate()
@@ -110,7 +120,40 @@ func next_environment() -> void:
 	copy.volumetric_fog_enabled=false
 	copy.glow_enabled=false
 	copy.ssao_enabled=quality>0
+	# The main camera tone maps once. The off-axis feed stays linear until
+	# it reaches the silvered pane, just like light returning from a mirror.
+	copy.tonemap_mode=Environment.TONE_MAPPER_LINEAR
+	copy.tonemap_exposure=1.
 	reflected.environment=copy
+
+func redraw_interval(agile:bool,eye_moving:bool,distance_sq:float) -> float:
+	# Close reflected motion is sensitive to skipped frames.
+	# Keep the existing idle/distant cadence and the low preset.
+	if room.s.mirror_detail>0 and room.quality_in_use>0 and distance_sq<=2.56 and (eye_moving or writing or room.hands.engaged):
+		return 0.
+	return .020 if agile else (.055 if room.mode=="mirror" else .113)
+
+func fit_buffer(cam:Camera3D,moving:bool) -> void:
+	if last_resize<.42:return
+	var top:=to_global(Vector3.UP*H*.481)
+	var bottom:=to_global(Vector3.DOWN*H*.481)
+	if cam.is_position_behind(top) or cam.is_position_behind(bottom):return
+	var visual_height:=cam.unproject_position(top).distance_to(cam.unproject_position(bottom))
+	var near_work:bool=room.mode=="mirror"
+	var ceiling:= (1440 if near_work else 672) if room.quality_in_use==3 else (960 if near_work else 624)
+	if room.quality_in_use==0:ceiling=624 if near_work else 480
+	var factor:=1.13 if near_work else (.78 if moving else .96)
+	match int(room.s.mirror_detail):
+		0:
+			ceiling=552
+			factor*=.8
+		2:
+			ceiling=(1728 if near_work else 1056) if room.quality_in_use>0 else 704
+			factor*=1.15
+	var height:=clampi(roundi(visual_height*factor/48.)*48,288,ceiling)
+	if absi(height-gate.size.y)<84:return
+	gate.size=Vector2i(roundi(height*W/H),height)
+	last_resize=0.
 
 func center() -> Vector3:return to_global(Vector3(0,0,DEPTH))
 
@@ -137,8 +180,9 @@ func needed(cam:Camera3D) -> bool:
 		if cam.is_position_in_frustum(to_global(corner)):return true
 	return on_glass(uv_for_ray(cam,cam.get_viewport().get_visible_rect().size*.5))
 
-func project(cam:Camera3D) -> void:
+func project(cam:Camera3D,moving:=false) -> void:
 	ensure_view()
+	fit_buffer(cam,moving)
 	scene_copy.sync()
 	next_environment()
 	var at:=center()
@@ -152,12 +196,14 @@ func project(cam:Camera3D) -> void:
 	var near_:=d+.002
 	var magnify:=near_/d
 	var offset:=Vector2((at-image_eye).dot(optical.x),(at-image_eye).dot(optical.y))*magnify
-	if cam.global_position.distance_squared_to(previous_eye)>.00000016:
+	if cam.global_position.distance_squared_to(previous_eye)>.00000016 or gate.size!=previous_size:
 		reflected.global_transform=Transform3D(optical,image_eye)
 		reflected.set_frustum(H*magnify,offset,near_,d+29.)
 	gate.render_target_update_mode=SubViewport.UPDATE_ONCE
 	surface.show()
 	previous_eye=cam.global_position
+	previous_direction=cam.global_basis.z
+	previous_size=gate.size
 	update_count+=1
 
 func breathe() -> void:
@@ -177,14 +223,20 @@ func open() -> void:
 	old_fov=room.camera.fov
 	room.set_mode("mirror")
 	room.hud.notice=""
-	room.camera.global_position=to_global(Vector3(-.03,.194,.585))
-	room.camera.look_at(to_global(Vector3(0,.16,.014)))
-	room.camera.fov=65.
+	var local:=to_local(old_pose.origin)
+	var glance:=Vector2(clampf(local.x,-.24,.24),clampf(local.y,-.16,.26))
+	var eye:=to_global(Vector3(glance.x,glance.y,.61))
+	var near_pose:=Transform3D(Basis.IDENTITY,eye).looking_at(to_global(Vector3(glance.x,glance.y*.86,DEPTH)))
+	stance=Vector3(eye.x,room.player.position.y,eye.z)+global_basis.z*.07
+	approach=create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	approach.tween_property(room.camera,"global_transform",near_pose,.29)
+	approach.tween_property(room.camera,"fov",64.,.29)
 	resident.body_yaw=PI*.5
 	resident.pose(.19)
 	project(room.camera)
 
 func close() -> void:
+	if approach:approach.kill()
 	writing=false
 	finger=null
 	room.camera.transform=old_pose
@@ -196,7 +248,7 @@ func touch_uv(uv:Vector2) -> void:
 		last_uv=Vector2(-10,-10)
 		finger=null
 		return
-	finger=to_global(Vector3((uv.x-.5)*W,(.5-uv.y)*H,DEPTH+.045))
+	finger=to_global(Vector3((uv.x-.5)*W,(.5-uv.y)*H,DEPTH+.005))
 	var dim:=Vector2(wipe.get_size())
 	var pt:=uv*dim
 	var from:Vector2=last_uv*dim if last_uv.x>-.1 else pt
@@ -209,7 +261,7 @@ func touch_uv(uv:Vector2) -> void:
 				if d>5.:continue
 				var c:=minf(wipe.get_pixel(ix,iy).r,smoothstep(2.8,5.,d))
 				wipe.set_pixel(ix,iy,Color(c,c,c))
-	mask.update(wipe)
+	mask_dirty=true
 	clarity+=minf(steps*.0006,.03)
 	last_uv=uv
 
@@ -234,27 +286,38 @@ func input(event:InputEvent) -> void:
 
 func _process(delta:float) -> void:
 	if not room or not room.ready_for_play:return
+	if DisplayServer.get_name()=="headless":return
 	timer+=delta
-	actor_time+=delta
+	last_resize+=delta
+	if mask_dirty:
+		mask.update(wipe)
+		mask_dirty=false
 	if mist>0.:
 		var decay:=.013 if room.s.weather==1 else .019
 		mist=maxf(0.,mist-delta*decay)
 		silver.set_shader_parameter("mist",mist)
-	if timer<.034:return
 	var active_view:bool=not room.get_viewport().disable_3d and room.mode not in ["sleep","post_folio","post_read","harbour_ticket","lab","journal","ferry_notes","inspect","computer","tea"]
 	visible_to_eye=active_view and needed(room.camera)
-	if visible_to_eye:ensure_view()
-	if visible_to_eye and room.entered and actor_time>=.034:
-		resident.show()
-		resident.pose(minf(.19,actor_time),finger)
-		actor_time=0.
+	var see_feet:bool=active_view and room.mode=="play" and room.pitch<-.59 and bool(room.s.hand)
+	if see_feet:resident.pose(delta)
+	resident.render_lower(see_feet)
 	if not visible_to_eye:
 		if gate:gate.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		timer=0.
 		return
-	var moved:=previous_eye.distance_squared_to(room.camera.global_position)>.000015
-	var cadence:=.041 if writing else (.058 if moved or room.mode=="mirror" else .105)
-	if room.quality_in_use==0:cadence*=1.27
+	var moved:=previous_eye.distance_squared_to(room.camera.global_position)>.000004
+	var turned:=previous_direction.dot(room.camera.global_basis.z)<.99972
+	var lighting_changes:bool=room.home.lighting.dirty>0.0
+	var agile:bool=moved or turned or writing or lighting_changes or resident.blink_phase>=0. or room.hands.engaged
+	var cadence:=redraw_interval(agile,moved or turned,room.camera.global_position.distance_squared_to(center()))
+	if room.s.mirror_detail==0:cadence*=1.60
+	if not gate:cadence=0.
 	if timer<cadence:return
+	ensure_view()
+	if room.entered:
+		resident.show()
+		if not see_feet:resident.pose(clampf(timer,delta,.19))
+		if resident.groom:
+			resident.groom.visible=room.mode=="mirror" or room.camera.global_position.distance_squared_to(center())<5.29
 	timer=0.
-	project(room.camera)
+	project(room.camera,agile)

@@ -4,6 +4,7 @@ from pathlib import Path
 import os, json
 import numpy as np
 from scipy.optimize import least_squares
+from resident_appearance import skin_palette
 from scipy.spatial.transform import Rotation
 from scipy.ndimage import gaussian_filter
 from PIL import Image, ImageDraw
@@ -85,6 +86,13 @@ def make_pinch():
 pinch,pinch_anchor=make_pinch()
 wrap=pose_with_soft_fingers(True)
 wrap[finger_name(1,1)]=[-18,-28,14]
+pointing=pose_with_soft_fingers(False)
+for digit in [3,4,5]:
+    for section, angle in enumerate([-55,-65,-33],1):
+        pointing[finger_name(digit,section)]=[angle,0,0]
+pointing[finger_name(1,1)]=[-27,-16,8]
+point_bone=finger_name(2,3)
+point_anchor=point(skin_mats(pointing)[point_bone],tails[point_bone])
 def deform(angles):
     m=skin_mats(angles);p=np.zeros_like(vertices)
     for j,b in enumerate(bone_names):
@@ -108,6 +116,7 @@ for f in chosen:
 atlas=Image.new("RGB",crop.size,(176,130,105))
 atlas.paste(crop,(0,0),mask)
 atlas.thumbnail((1024,1024),Image.Resampling.LANCZOS)
+atlas=Image.fromarray(np.uint8(skin_palette(atlas)))
 atlas.save(ART/"hand-color.jpg",quality=96)
 a=np.asarray(atlas.convert('L'),float)/255
 detail=a-gaussian_filter(a,2.)
@@ -119,13 +128,13 @@ normal/=np.linalg.norm(normal,axis=-1)[:,:,None]
 Image.fromarray(np.uint8((normal*.5+.5)*255)).save(ART/"hand-normal.png")
 linen=Image.open(ROOT/'native/surfaces/linen-color.jpg').convert('L').resize((768,768))
 cloth=np.array(linen)/255.
-Image.fromarray(np.uint8(np.clip(np.array([81,95,91])[None,None,:]*(.28+cloth[:,:,None]*1.13),0,255))).save(ART/"field-jacket.jpg",quality=95)
+Image.fromarray(np.uint8(np.clip(np.array([57,65,80])[None,None,:]*(.28+cloth[:,:,None]*1.13),0,255))).save(ART/"field-jacket.jpg",quality=95)
 arm_direction=unit(local(joint("lowerarm02.R"))-local(wrist))
 # Native authoring uses Blender XYZ with Z up. The JSON retains Godot local
 # coordinates; the modelling step changes basis once before glTF conversion.
 def arr(a):return np.round(np.array(a),6).tolist()
-info={"vertices":arr(vertices),"pinch":arr(deform(pinch)),"wrap":arr(deform(wrap)),
+info={"vertices":arr(vertices),"pinch":arr(deform(pinch)),"wrap":arr(deform(wrap)),"point":arr(deform(pointing)),
       "faces":face_verts,"uv":arr(loop_uv),"arm":arr(arm_direction),
-      "pinch_at":arr(pinch_anchor),"grip_at":[0,-.034,-.077]}
+      "pinch_at":arr(pinch_anchor),"grip_at":[0,-.034,-.077],"point_at":arr(point_anchor)}
 (ART/"hand-mesh.json").write_text(json.dumps(info,separators=(',',':')),encoding='utf8')
 print("Selected hand",len(vertices),"vertices",len(chosen),"faces; pinch",info["pinch_at"],"source UV crop",crop.size,"arm",info["arm"])

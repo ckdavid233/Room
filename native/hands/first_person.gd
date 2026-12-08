@@ -4,18 +4,29 @@ extends Node3D
 const ARM:=Vector3(-.050956,-.244210,.968383)
 const PINCH:=Vector3(-.047169,-.036441,-.119018)
 const HOLD:=Vector3(0,-.034,-.077)
+const POINT:=Vector3(-.033304,-.015680,-.165027)
+const FOREARM:=.287
+const UPPER_ARM:=.285
 var room
 var model:Node3D
 var hand:MeshInstance3D
 var upper:MeshInstance3D
 var pinch_index:=-1
 var hold_index:=-1
+var point_index:=-1
 var last_wrist:=Vector3.ZERO
+var world_wrist:=Transform3D.IDENTITY
+var grip_kind:=""
+var left:=false
+var contact_error:=0.0
+var contact_distance:=0.0
 var engaged:=false
 var kind:=""
 var impulse_at:=Vector3.ZERO
 var impulse_time:=0.
 var impulse_duration:=0.
+var impulse_node:Node3D
+var impulse_local:=Vector3.ZERO
 var fade:=0.
 var resting:=false
 
@@ -33,25 +44,40 @@ func setup(game) -> void:
 	if hand:
 		pinch_index=hand.find_blend_shape_by_name("Pinch")
 		hold_index=hand.find_blend_shape_by_name("Hold")
+		point_index=hand.find_blend_shape_by_name("Point")
 	hide()
 
-func elbow_for(shoulder:Vector3,wrist:Vector3) -> Vector3:
+func elbow_for(shoulder:Vector3,wrist:Vector3,side:float) -> Vector3:
 	var span:=wrist-shoulder
 	var distance:=maxf(.10,span.length())
 	var axis:=span/distance
-	var fore:=.314
-	var arm:=maxf(.325,distance-fore+.005)
-	var projection:=clampf((arm*arm-fore*fore+distance*distance)/(2.*distance),0,distance)
-	var pole:Vector3=room.camera.global_basis.x*.73*(-1. if room.mode=="tea" else 1.)-room.camera.global_basis.y*.92+room.camera.global_basis.z*.15
+	var arm:=UPPER_ARM
+	var fore:=FOREARM
+	var projection:=clampf((arm*arm-fore*fore+distance*distance)/(2.*distance),0.,arm)
+	var pole:Vector3=room.camera.global_basis.x*.64*side-room.camera.global_basis.y*.89+room.camera.global_basis.z*.23
 	pole=(pole-pole.dot(axis)*axis).normalized()
 	return shoulder+axis*projection+pole*sqrt(maxf(0.,arm*arm-projection*projection))
 
 func touch(at:Vector3,how:="tap",duration:=.40) -> void:
-	if room.mode!="play" or room.camera.global_position.distance_to(at)>1.60:return
+	if room.mode!="play" or room.camera.global_position.distance_to(at)>1.16:return
+	impulse_node=null
 	impulse_at=at
 	kind=how
 	impulse_time=0.
 	impulse_duration=duration
+
+func touch_node(node:Node3D,local:Vector3,how:="grip",duration:=.60) -> void:
+	var point:=node.to_global(local)
+	touch(point,how,duration)
+	if impulse_time==0.0 and impulse_at.is_equal_approx(point):
+		impulse_node=node
+		impulse_local=local
+
+func contact_basis(toward:Vector3,up:Vector3,axis:Vector3) -> Basis:
+	var direction:=toward.normalized()
+	if absf(direction.dot(up))>.96:
+		up=room.camera.global_basis.x
+	return Basis.looking_at(direction,up)*Basis(Quaternion(axis,Vector3.BACK))
 
 func _process(delta:float) -> void:
 	if not hand or not upper or not room.ready_for_play:return
@@ -59,7 +85,11 @@ func _process(delta:float) -> void:
 	var at_kettle:bool=room.mode=="tea" and (room.tea.holding or room.tea.tilt>.05)
 	var at_lamp:bool=room.task_light.grab
 	var at_letter:bool=room.mode=="post_insert" and room.post.insertion<.76
-	if (room.mode!="play" and not (holds_tea and room.mode=="seat") and not at_kettle and not at_lamp and not at_letter) or not bool(room.s.hand):
+	var on_mirror:bool=room.mode=="mirror" and room.mirror.finger is Vector3
+	var coffee=room.home.household.coffee
+	var at_coffee:bool=room.mode=="play" and (coffee.pouring or coffee.pose>.11)
+	var at_grinder:bool=room.mode=="play" and is_instance_valid(room.hand_grinder) and room.hand_grinder.held
+	if (room.mode!="play" and not (holds_tea and room.mode=="seat") and not at_kettle and not at_lamp and not at_letter and not on_mirror and not (engaged and room.mode=="mirror")) or not bool(room.s.hand):
 		hide()
 		engaged=false
 		impulse_duration=0
@@ -69,12 +99,30 @@ func _process(delta:float) -> void:
 	var target:=Vector3.ZERO
 	var pin:=0.
 	var grip:=0.
+	var point:=0.
+	var has_mug_handle:=false
+	var has_carton_grip:=false
+	var carton_up:=Vector3.UP
 	var side:float=-1. if at_kettle else 1.
+	left=side<0.
 	model.scale=Vector3(side,1,1)
 	var arm_axis:=Vector3(ARM.x*side,ARM.y,ARM.z).normalized()
-	var exit_point:Vector3=room.camera.to_global(Vector3(.34*side,-.38,.025))
-	var shoulder:Vector3=room.camera.to_global(Vector3(.194*side,-.212,.082))
-	if at_lamp:
+	var exit_point:Vector3=room.camera.to_global(Vector3(.27*side,-.37,.004))
+	var shoulder:Vector3=room.camera.to_global(Vector3(.178*side,-.237,.075))
+	if on_mirror:
+		target=room.mirror.finger
+		point=1.
+		aiming=true
+	elif at_grinder:
+		target=room.hand_grinder.grip_world()
+		shoulder=room.hand_grinder.shoulder_world()
+		aiming=true
+		grip=.90
+	elif at_coffee:
+		target=coffee.grip_world()
+		aiming=true
+		grip=.92
+	elif at_lamp:
 		target=room.task_light.last_shade
 		aiming=target.distance_to(room.camera.global_position)<1.5
 		grip=.72
@@ -100,59 +148,75 @@ func _process(delta:float) -> void:
 		pin=1.
 	elif room.props.held or holds_tea:
 		var item:RigidBody3D=room.tea.cup if holds_tea else room.props.held
-		var radius:=.039 if item.name=="黄铜镇纸" else .048
-		target=item.global_position+room.camera.global_basis.x*radius
-		if item.name=="靛蓝速写本":target+=room.camera.global_basis.x*.022
+		target=item.to_global(item.get_meta("grip_point",Vector3(.043,0.,0.)))
+		has_mug_handle=bool(item.get_meta("mug_handle",false))
+		has_carton_grip=bool(item.get_meta("carton_grip",false))
+		if has_carton_grip:carton_up=item.global_basis.y.normalized()
 		if item==room.cushion.body:
 			target=item.to_global(Vector3(.154,.040,.034))
 			pin=.65+room.cushion.charge*.27
 		aiming=true
-		grip=1.
+		grip=float(item.get_meta("grip_close",.83))
 	elif impulse_time<impulse_duration:
 		impulse_time+=delta
 		var t:=clampf(impulse_time/impulse_duration,0,1)
 		var ramp:=smoothstep(0,.30,t)*(1.-smoothstep(.59,1.,t))
-		target=room.camera.to_global(Vector3(.24,-.22,-.28)).lerp(impulse_at,ramp)
-		grip=.52*ramp
-		pin=(.84 if kind=="dial" else .32)*ramp
+		var contact:=impulse_node.to_global(impulse_local) if is_instance_valid(impulse_node) else impulse_at
+		target=room.camera.to_global(Vector3(.24,-.26,-.30)).lerp(contact,ramp)
+		if kind=="grip":grip=.88*ramp
+		elif kind=="dial":pin=.84*ramp
+		else:point=ramp
 		aiming=true
+	# Extended reach stays bounded. Distant commands still operate their
+	# targets, while the model only reaches for geometry within arm's length.
+	var reach_limit:=1.13 if room.linen.grabbed>=0 or room.drapes.grabbed>=0 else .83
+	contact_distance=shoulder.distance_to(target)
+	if aiming and contact_distance>reach_limit:
+		aiming=false
 	var desired:=1. if aiming else 0.
 	fade=move_toward(fade,desired,delta*(8.0 if aiming else 6.))
 	if fade<.001:
 		hide()
 		engaged=false
+		grip_kind=""
 		return
 	if not aiming:target=last_wrist
 	show()
 	if aiming:
-		var local_anchor:=PINCH.lerp(HOLD,grip)
+		var local_anchor:=POINT if point>.15 else (PINCH if pin>.26 and grip<.75 else HOLD)
+		local_anchor.x*=side
 		var to:Vector3=target-exit_point
 		if to.length_squared()<.001:return
-		var up:Vector3=room.camera.global_basis.y
-		var correct:=Basis(Quaternion(arm_axis,Vector3.BACK))
-		var world_basis:=Basis.looking_at(to.normalized(),up)*correct
+		var up:Vector3=Vector3.UP if has_mug_handle or at_grinder else room.camera.global_basis.y
+		# Roll the wrist with the carton panel, rather than with camera pitch.
+		if has_carton_grip:up=carton_up
+		var world_basis:=contact_basis(to,up,arm_axis)
 		var wrist:Vector3=target-world_basis*local_anchor
-		to=wrist-exit_point
-		if to.length_squared()>.0001:
-			world_basis=Basis.looking_at(to.normalized(),up)*correct
+		for refinement in 2:
+			var elbow:=elbow_for(shoulder,wrist,side)
+			if wrist.distance_squared_to(elbow)<.0001:break
+			world_basis=contact_basis(wrist-elbow,up,arm_axis)
 			wrist=target-world_basis*local_anchor
-		var elbow:=elbow_for(shoulder,wrist)
-		if wrist.distance_squared_to(elbow)>.0001:
-			world_basis=Basis.looking_at((wrist-elbow).normalized(),up)*correct
-			wrist=target-world_basis*local_anchor
-		var rot_ratio:=1.-exp(-delta*28)
+		var rot_ratio:=1.-exp(-delta*35)
 		if not engaged:
 			global_basis=world_basis
 			last_wrist=wrist
 		else:
 			global_basis=Basis(global_basis.get_rotation_quaternion().slerp(world_basis.get_rotation_quaternion(),rot_ratio))
-			last_wrist=last_wrist.lerp(wrist,rot_ratio)
-		hand.set_blend_shape_value(pinch_index,lerpf(hand.get_blend_shape_value(pinch_index),pin,rot_ratio))
-		hand.set_blend_shape_value(hold_index,lerpf(hand.get_blend_shape_value(hold_index),grip,rot_ratio))
+			last_wrist=target-global_basis*local_anchor if has_mug_handle or at_grinder or has_carton_grip else wrist
+		var thumb:=pin*(1.-grip)*(1.-point)
+		hand.set_blend_shape_value(pinch_index,lerpf(hand.get_blend_shape_value(pinch_index),thumb,rot_ratio))
+		hand.set_blend_shape_value(hold_index,lerpf(hand.get_blend_shape_value(hold_index),grip*(1.-point),rot_ratio))
+		if point_index>=0:hand.set_blend_shape_value(point_index,lerpf(hand.get_blend_shape_value(point_index),point,rot_ratio))
+		grip_kind="point" if point>.15 else ("pinch" if pin>.26 and grip<.75 else "grip")
 	global_position=last_wrist.lerp(exit_point,1.-smoothstep(0,1,fade))
-	var joint:=global_position+global_basis*arm_axis*.314
+	if aiming:
+		var anchor:=POINT if point>.15 else (PINCH if pin>.26 and grip<.75 else HOLD)
+		anchor.x*=side
+		contact_error=(to_global(anchor)).distance_to(target)
+	var joint:=global_position+global_basis*arm_axis*FOREARM
 	var arm_span:=joint-shoulder
 	if arm_span.length_squared()>.0001:
-		var bind:=Basis(Quaternion(arm_axis,Vector3.BACK))
-		upper.global_transform=Transform3D(Basis.looking_at(arm_span.normalized(),room.camera.global_basis.y)*bind,joint)
+		upper.global_transform=Transform3D(contact_basis(arm_span,room.camera.global_basis.y,arm_axis),joint)
+	world_wrist=global_transform
 	engaged=true

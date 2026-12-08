@@ -4,6 +4,35 @@
 
 从 [GitHub 发行页](https://github.com/ckdavid233/Room/releases/tag/v1.3.0) 下载 **Afterlight-1.3.0-Windows-x64.zip**，解压后双击 **Afterlight.exe**。游戏内置中文界面，可离线运行。首次进屋按 **F1** 打开住户手册，点平面图可以为物件标记方向。源码和单件模型在本仓库，完整场景和旧版卧室 Blender 文件与 Windows 包在同一个发行页。
 
+本地工程的 Windows 构建位于 `Windows/Afterlight.exe`。低头能看到裤脚和鞋子，杯柄、门把、被角与镜面分别有贴住物件的手部动作。游戏设置显示实际输出和内部渲染尺寸，可以独立调整步态、镜面细节和重建方式。
+
+## 本机 1.5 版：在屋里慢慢待一会儿
+
+原工程和 Windows 入口不变：`Windows/Afterlight.exe`。本机更新，不是 GitHub 发行。
+
+- 右上角操作指南按当前状态显示下一步；F6 收起。早餐从取蛋到洗净盘子有七步。
+- 在水槽左侧找木质手摇磨豆器。E 倒豆，按住鼠标左键向右拖动曲柄，松手可续磨。磨完按 E 拉开粉屉，再按 E 收起咖啡粉；下次在滤杯备粉时优先用一份现磨粉。
+- F7 打开居家手记，N 开始。吃早餐、喝茶或手冲咖啡、洗盘会自动记入 0/3 至 3/3，可按任意顺序完成。没有倒计时或惩罚。
+- 卧室和住宅模型先后台读取、就绪后分段布置，再放开控制。仍然是一套相连的住宅，不是在走过门时卸载房间。
+- 客厅按昼夜同机位检查：压低皮面最亮的反光，灯罩随落地灯透暖光；人物调整眼周、鬓角和镜前站姿，骨骼与多边形数保持不变。
+
+制作参考：[Blender Studio：写实人物基础网格](https://studio.blender.org/training/realistic-human-research/use-of-base-meshes/) 与[眼睑绑定](https://studio.blender.org/training/facial-rigging/eyelids-ribbon-mesh/)、[Godot GI 示例](https://store.godotengine.org/asset/godot-foundation/global-illumination-demo/)、[后台资源读取](https://docs.godotengine.org/en/stable/tutorials/io/background_loading.html)和[分辨率缩放](https://docs.godotengine.org/en/stable/tutorials/3d/resolution_scaling.html)。参考方法，不复制角色或场景资产。
+
+F3 可看内部渲染尺寸与帧时间。做重复对比时，可在项目根执行 `pwsh -File tools/check_render.ps1 -Suite house -FixedScale 0.65`，锁定内部渲染比例，避免因动态分辨率变化误判。普通游玩保持自动调节。
+
+
+## 1.5.1：纸上手记与新的生活互动
+
+- **牛皮纸界面。** F6 操作指南、F7 居家手记、F1 平面图和路标使用暖纸、近黑笔墨与不规则纸边。F1 全屋图的第 17 号可标记磨豆器。
+- **冰箱与手冲。** E 开冰箱，瞄准上层纸盒 E 取出，F 可放在台面或放回可承托的搁板，保留中层取蛋。在滤杯前 E 优先用现磨粉，R 用预磨粉并保留现磨库存；喝下后住户簿记录实际粉源。
+- **卧室与浴室。** E 仍可快速铺床；松开两侧床头被角前拉到位，才能手动铺平，单角进度可存。浴室用 E 坐下/起身（Esc 也可起身）、按水箱按钮冲水、面盆洗手；离开即关水。
+- **布置茶几。** 走近客厅茶几按 B，1–3 选小物，方向键挪动，R 旋转，Enter 放置，Z 撤销，Esc 退出。红色预览表示越出桌沿或与已有物品相交。放下的是具有体积的实体；先限制在桌面，不允许改墙、堵门或写脚本。
+- **夜间校验。** 卧室电脑按 E 入座，Y 打开说明，Enter 自选进入。共有卧室、厨房和客厅三处线索，用 F 开关手电，走近编号按 E；找齐后回电脑结案，Esc 随时退出。夜间运行在独立世界，不改现实住宅存档。无战斗、无频闪。
+- **人物动作。** 人物起停和转向使用实际位移驱动，舒适模式保持可用；镜前双眼对准同一点，纸盒有自己的抓点，手腕转动不脱离该抓点。
+
+后续不同场景可沿用独立存档/模组边界：先做可出门送信的雨夜走廊（声音、路径与观察），再做窗边修物台（定位、装配与材料选择）。现版包含同户型夜间模式和茶几布置，不包含新的大型地图或全屋建筑编辑器。
+
+
 ## 在家过一天
 
 - **煎一份早餐。** 在冰箱搁板取蛋，到岛台打蛋，调炉火、翻面、装盘。可以端着早餐穿过客厅，到阳台桌边按 T 坐下。吃完把盘子送回水槽，开水洗净。
@@ -54,4 +83,6 @@ Blender 工程在 [artwork](artwork/)。可从 [折臂灯](artwork/lighting/Arch
 
 - 存档位置为 `%APPDATA%/AfterlightRoom`。房间用临时文件替换正式存档，并保留上一份备份。`photos` 是相册，`photos/linear` 是数字后背原片，`rolls` 保存胶卷、单张底片和接触印样，`tapes` 保存实际 WAV，`darkroom` 保存放大机印相，`post` 保存寄出的附件与折页。录音机只接游戏的声音总线。
 - 重新打包时，在项目根目录执行 `python tools/get_engine.py`，再运行 `pwsh -File tools/build.ps1`。下载脚本校验 SHA-256，使用与项目匹配的 Faster-Godot 4.6.4 发行包和模板。编辑器在 `%LOCALAPPDATA%/AfterlightTools/FasterGodot-4.6.4/`。导入 `native/project.godot`，按 F5 运行。
+- 人物工程 `artwork/mirror/Resident.blend` 带正面、侧面和全身机位，以及 Cycles 发丝。原生游戏使用带骨骼的 GLB 和近镜分层发片。原创设定图、提示词和基于正面与四分之三侧面的关键点拟合数据位于同一目录。`tools/prepare_resident.py` 从已有拟合数据生成网格和贴图。重做拟合时，先设 `AFTERLIGHT_UNFITTED_HEAD` 生成中性基准网格，再用 `tools/calibrate_resident_head.py` 渲染基准照片，最后运行 `tools/fit_resident_head.py`。
+- 新版的手、住户与沙发软装可在 `artwork/hand`、`artwork/mirror` 和 `artwork/living` 打开。沙发搭毯的底面按皮沙发扫描网格取样，`tools/model_lounge_textiles.py` 可用 Blender 后台模式重新导出。安静的镜面按需刷新，走动和擦雾时提高更新频率。`-Suite embodiment` 检查身体和端杯，`-Suite mirror` 检查光学投影、移动刷新和擦拭接触。
 - `pwsh -File tools/check_render.ps1 -Suite all` 检查基础游玩、原生渲染和主要物理互动。整屋回归可用 `-Suite house`、`circuits`、`resident` 和 `resolve`，分别覆盖动线与做饭、五路开关及 HDR 测光、烤箱与咖啡、时域降噪。卧室专项可使用 `-Suite visitor`、`raw`、`silver`、`harbour`、`mirror`、`light` 等。`-Suite restart` 会开关两个独立进程，并从备份里找回未冲洗的胶卷。检查程序在独立 Windows 桌面静音运行，使用临时存档，完成后自动退出。引擎、扫描素材和人物资产的出处与许可在 [Windows/Licenses](Windows/Licenses/)。

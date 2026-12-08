@@ -96,7 +96,9 @@ for x in [3.236,3.284]:
 select("KitchenJoinery")
 # A bank of inset doors and two banks of drawers. Face direction is +Z.
 b(dark,6.34,.088,-5.237,5.85,.15,.52)
-for lo,hi in [(3.41,7.084),(7.797,8.60)]:b(walnut,(lo+hi)/2,.479,-5.23,hi-lo,.75,.59)
+# Stop the solid carcass at the sink walls; let the steel bowl occupy its cavity.
+for lo,hi in [(3.41,5.726),(6.367,7.084),(7.797,8.60)]:b(walnut,(lo+hi)/2,.479,-5.23,hi-lo,.75,.59)
+b(walnut,6.0465,.4025,-5.23,.641,.597,.59)
 for i in range(8):
     x=3.86+i*.716
     if i in [5,7]:continue
@@ -277,7 +279,7 @@ for x in [5.01,6.20]:
 x,z=4.10,2.68
 lathe(marble,x,z,[(.014,.216),(.031,.218),(.069,.207),(.078,.092)])
 line(brass,(x,.07,z),(x,1.60,z),.014)
-lathe(linen,x,z,[(1.35,.253),(1.357,.258),(1.697,.186),(1.707,.180),(1.697,.168),(1.359,.243)])
+lathe(finish("FloorShade","e2d5b5",.92),x,z,[(1.35,.253),(1.357,.258),(1.697,.186),(1.707,.180),(1.697,.168),(1.359,.243)])
 lathe("LitFloor",x,z,[(1.345,.012),(1.35,.238),(1.356,.238)])
 lathe(brass,.05,.15,[(2.949,.19),(2.998,.19)])
 lathe("LitBedroom",.05,.15,[(2.84,.08),(2.848,.152),(2.879,.203),(2.940,.212),(2.952,.191)])

@@ -9,6 +9,10 @@ var room
 var sans:=SystemFont.new()
 var serif:=SystemFont.new()
 var mono:=SystemFont.new()
+const Kraft=preload("res://guide/kraft.gd")
+var kraft=Kraft.new()
+var paper_title:=SystemFont.new()
+var paper_body:=SystemFont.new()
 var buttons:Array=[]
 var fade_top:GradientTexture2D
 var fade_bottom:GradientTexture2D
@@ -19,6 +23,12 @@ var notice_until:=0
 var flash:=0.0
 var transition_alpha:=0.0
 var hover_pos:=Vector2(-1,-1)
+var interaction_guide_open:=true
+const Ritual=preload("res://home/ritual.gd")
+var ritual_page:Dictionary={}
+var ritual_open:=false
+var ritual_notice:=""
+var ritual_notice_until:=0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -26,6 +36,9 @@ func _ready() -> void:
 	sans.font_names=PackedStringArray(["Microsoft YaHei UI","Segoe UI","Arial"])
 	serif.font_names=PackedStringArray(["Georgia","SimSun","Microsoft YaHei"])
 	mono.font_names=PackedStringArray(["Consolas","Microsoft YaHei UI"])
+	paper_title.font_names=PackedStringArray(["KaiTi","SimSun","Microsoft YaHei UI","Segoe UI"])
+	paper_body.font_names=PackedStringArray(["SimSun","Microsoft YaHei UI","Segoe UI"])
+	kraft.prepare()
 	fade_top=gradient(Color(0.035,.05,.039,.63), Color(0,0,0,0))
 	fade_bottom=gradient(Color(0,0,0,0), Color(.025,.035,.028,.90))
 
@@ -55,6 +68,29 @@ func button(id:String, rect:Rect2, title:String, primary:=false) -> void:
 	buttons.append([id,rect])
 
 func _input(event:InputEvent) -> void:
+	if room and room.ready_for_play and room.mode=="play" and not room.in_transition and not room.quiet_walk:
+		if event is InputEventKey and event.pressed and not event.echo:
+			var key:int=event.physical_keycode if event.physical_keycode!=0 else event.keycode
+			if key==KEY_F7:
+				ritual_open=not ritual_open
+				get_viewport().set_input_as_handled()
+				queue_redraw()
+				return
+			if key==KEY_N and ritual_open and not ritual_state().active:
+				if Ritual.begin(ritual_state(),ritual_snapshot(),int(room.s.day)):
+					ritual_notice="新的一页开始了"
+					ritual_notice_until=Time.get_ticks_msec()+3300
+					room.save_game()
+				get_viewport().set_input_as_handled()
+				queue_redraw()
+				return
+
+	if room and room.ready_for_play and room.mode in ["play","mirror"] and not room.in_transition:
+		if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_F6 or event.keycode==KEY_F6):
+			interaction_guide_open=not interaction_guide_open
+			get_viewport().set_input_as_handled()
+			queue_redraw()
+			return
 	if event is InputEventMouseMotion and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
 		hover_pos=get_local_mouse_position()
 		var hover:=false
@@ -120,8 +156,12 @@ func menu() -> void:
 func hud() -> void:
 	if room.mode=="photo" and room.field_camera.quiet and not room.saving_photo:return
 	if room.mode=="play" and room.quiet_walk:return
-	draw_texture_rect(fade_bottom,Rect2(0,size.y-118,size.x,118),false)
-	draw_texture_rect(fade_top,Rect2(0,0,size.x,96),false)
+	if room.mode=="photo":
+		draw_texture_rect(fade_bottom,Rect2(0,size.y-94,size.x,94),false)
+		draw_texture_rect(fade_top,Rect2(0,0,size.x,78),false)
+	else:
+		draw_texture_rect(fade_bottom,Rect2(0,size.y-66,size.x,66),false,Color(1,1,1,.48))
+		draw_texture_rect(fade_top,Rect2(0,0,size.x,59),false,Color(1,1,1,.55))
 	line_text(Vector2(36,43),"%s   /   %s" % [room.clockwork.stamp,room.state.HOURS[room.s.hour]],18,IVORY)
 	if room.tape.is_recording:
 		draw_circle(Vector2(43,71),4.5,Color("#e3a185"),true,-1,true)
@@ -167,16 +207,171 @@ func hud() -> void:
 		draw_circle(c,3.9 if room.action_id!="" else 2.3,Color(0,0,0,.65),true,-1,true)
 		draw_circle(c,2.4 if room.action_id!="" else 1.35,IVORY,true,-1,true)
 		if room.prompt!="":
-			var txt:String=room.prompt
-			var tw:=sans.get_string_size(txt,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+36
-			var r:=Rect2(c+Vector2(-tw/2,30),Vector2(tw,38))
-			draw_rect(r,Color(.065,.086,.073,.86))
-			line_text(r.position+Vector2(0,25),txt,17,IVORY,sans,tw,HORIZONTAL_ALIGNMENT_CENTER)
+			var sign_y:=minf(size.y-96.,c.y+30.)
+			if size.x<900. and size.y>=410.:sign_y=maxf(sign_y,minf(338.,size.y-96.))
+			paper_sign("action",str(room.prompt),sign_y,17)
 		room.guide.nav(self)
-		var controls:="WASD  移动       E  互动       P  相机       J  手记       F1  手册"
+		var controls:="WASD  移动       E  互动       P  相机       J  光影手记       F1  手册       F7  居家手记"
 		if room.s.recorder:controls+="       V  收音"
 		line_text(Vector2(34,size.y-35),controls,16)
 		line_text(Vector2(size.x-220,size.y-35),"Esc   暂停",15,PALE,sans,182,HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## Keep recipe guidance read-only: the kitchen remains the source of truth.
+static func breakfast_guidance(d:Dictionary,holding_plate:bool,door_travel:float,target:String) -> PackedStringArray:
+	match str(d.get("stage","empty")):
+		"empty":
+			if target not in ["home_fridge","home_eggs","home_board","home_hob"]:return PackedStringArray()
+			if not d.get("fridge",false):return PackedStringArray(["早餐  1/7","对准冰箱门，按 E 打开","再找中层搁架上的鸡蛋。"])
+			if door_travel<.72:return PackedStringArray(["早餐  1/7","等冷藏门打开","对准中层的鸡蛋，按 E 取用。"])
+			return PackedStringArray(["早餐  1/7","对准冰箱中层的鸡蛋，按 E","取出的鸡蛋会放到岛台砧板。"])
+		"raw":
+			return PackedStringArray(["早餐  2/7","到岛台对准砧板，按 E 打蛋","不用再次拿起鸡蛋。"])
+		"prepped":
+			return PackedStringArray(["早餐  3/7","到抽油烟机下的平底锅前，按 E 下锅","默认开中火；对准灶台按 R 调火。"])
+		"frying":
+			if d.get("flipped",false):return PackedStringArray(["早餐  4/7","已翻面：对准灶台，按 E 盛盘","想煎熟一些就再等会儿。盛盘后自动关火。"])
+			if float(d.get("cook",0.0))>=7.0:return PackedStringArray(["早餐  4/7","蛋白已定形：对准灶台，按 E 翻面","翻面后再按一次 E 盛盘。"])
+			if int(d.get("heat",0))==0:return PackedStringArray(["早餐  4/7","灶台没有开火：对准灶台，按 R 开火","等蛋白定形，提示会自动切到翻面。"])
+			return PackedStringArray(["早餐  4/7","正在煎，等蛋白定形","保持开火；提示会自动切到翻面。"])
+		"served":
+			if holding_plate:return PackedStringArray(["早餐  5/7","端着餐盘按 R 品尝","也可以端到阳台小桌旁，再按 T 就座。"])
+			return PackedStringArray(["早餐  5/7","对准盛着煎蛋的餐盘，按 E 吃","也可以按 R 端起餐盘。"])
+		"dish":
+			if holding_plate:return PackedStringArray(["早餐  6/7","走到水槽，准星对着槽底，按 F","餐盘放稳后，再操作水龙头。"])
+			return PackedStringArray(["早餐  6/7","对准用过的白瓷餐盘，按 E 端起","把盘子端到水槽。"])
+		"sink":
+			if d.get("tap",false):return PackedStringArray(["早餐  7/7","对准已打开的水龙头，按 E 冲洗","洗干净的盘子会回到岛台。"])
+			return PackedStringArray(["早餐  7/7","对准水龙头，按 E 打开","开水后再按一次 E 冲洗。"])
+	return PackedStringArray()
+
+func guide_wrapped(value:String,max_width:float,font_size:int,split_actions:=true) -> PackedStringArray:
+	var lines:=PackedStringArray()
+	var groups:=value.split(" / ",false) if split_actions else PackedStringArray([value])
+	for phrase in groups:
+		var line:=""
+		for character in phrase.strip_edges():
+			if not line.is_empty() and paper_body.get_string_size(line+character,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x>max_width:
+				lines.append(line.strip_edges())
+				line=""
+			line+=character
+		if not line.is_empty():lines.append(line.strip_edges())
+	return lines
+
+func paper_sign(slot:String,value:String,y:float,font_size:int) -> void:
+	var max_width:=minf(size.x-44.,700.)
+	if max_width<120.:return
+	var width:=clampf(paper_body.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x+46.,104.,max_width)
+	var lines:=guide_wrapped(value,width-42.,font_size,false)
+	var height:=18.+float(lines.size())*22.
+	var rect:=Rect2(floorf((size.x-width)*.5),y,width,height)
+	kraft.piece(self,slot,rect,2 if slot=="action" else 3)
+	for i in lines.size():
+		line_text(rect.position+Vector2(0,24.+float(i)*22.),lines[i],font_size,Kraft.INK,paper_body,width,HORIZONTAL_ALIGNMENT_CENTER)
+
+func interaction_guide() -> void:
+	if size.x<540:return
+	var width:=minf(360.,size.x*.43)
+	var y:=286. if room.budget.display else 112.
+	var right:=size.x-34.
+	var full_label:="F6  操作指南"
+	if not interaction_guide_open:
+		var tab:=Rect2(right-145.,y,145.,34.)
+		kraft.piece(self,"guide_tab",tab,0)
+		line_text(tab.position+Vector2(0,23),full_label,15,Kraft.INK,paper_title,tab.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+		return
+	var info:=PackedStringArray()
+	if room.mode=="mirror":
+		info=PackedStringArray(["穿衣镜","R 哈气，按住左键在雾面写字","G 擦净；P 拍照；E 退开。"])
+	else:
+		var d:Dictionary=room.home.d
+		info=breakfast_guidance(d,room.home.household.holding_plate(),float(room.home.frac.get("fridge",0.)),room.action_id)
+		if info.is_empty() and not str(room.prompt).is_empty():
+			info=PackedStringArray(["当前互动",str(room.prompt)])
+	if info.is_empty():
+		var tab:=Rect2(right-198.,y,198.,34.)
+		kraft.piece(self,"guide_tab",tab,0)
+		line_text(tab.position+Vector2(16,23),"操作指南   ·   F6 收起",15,Kraft.INK,paper_title)
+		return
+	var body:=PackedStringArray()
+	for ix in range(1,info.size()):
+		body.append_array(guide_wrapped(info[ix],width-32.,16))
+	var height:=54.+float(body.size())*23.
+	var p:=Vector2(right-width,y)
+	kraft.piece(self,"guide_sheet",Rect2(p,Vector2(width,height)),0)
+	line_text(p+Vector2(18,28),info[0],20,Kraft.INK,paper_title,width-123.)
+	line_text(p+Vector2(width-108.,26),"F6 收起",15,Kraft.MUTED,paper_body,87.,HORIZONTAL_ALIGNMENT_RIGHT)
+	kraft.rule(self,p+Vector2(18,38),width-39.)
+	for i in body.size():
+		line_text(p+Vector2(16,59.+23.*float(i)),body[i],16,Kraft.INK,paper_body)
+
+
+
+func ritual_state() -> Dictionary:
+	if ritual_page.is_empty():
+		ritual_page=Ritual.restore(room.s.ritual)
+		room.s.ritual=ritual_page
+	return ritual_page
+
+func ritual_snapshot() -> Dictionary:
+	return Ritual.snapshot(room.home.d,room.home.household.coffee.d,room.tea.d)
+
+## Called before the room writes its normal save; records only actual gameplay.
+func remember_ritual() -> void:
+	var page:=ritual_state()
+	if not page.active:return
+	var entries:=Ritual.observe(page,ritual_snapshot(),int(room.s.day))
+	if entries.is_empty():return
+	ritual_notice="这页写好了" if not page.active else "记下了："+entries[-1]
+	ritual_notice_until=Time.get_ticks_msec()+4400
+	queue_redraw()
+
+func ritual_hud() -> void:
+	if size.x<540:return
+	var page:=ritual_state()
+	var done:Dictionary=page.done
+	var count:=done.size()
+	var active:bool=page.active
+	var fresh:=Time.get_ticks_msec()<ritual_notice_until
+	if not ritual_open and not active and not fresh:return
+	var p:=Vector2(35,112)
+	if not ritual_open:
+		var card:=Rect2(p,Vector2(258,60 if fresh else 35))
+		kraft.piece(self,"ritual_tab",card,1)
+		line_text(p+Vector2(16,23),"居家手记   %d/3  ·  F7 展开"%count,16,Kraft.INK,paper_title)
+		if fresh:line_text(p+Vector2(16,46),ritual_notice,15,Kraft.MUTED,paper_body)
+		return
+	var w:=minf(308.,size.x*.43)
+	var h:=197. if active else 214.
+	kraft.piece(self,"ritual_leaf",Rect2(p,Vector2(w,h)),1)
+	line_text(p+Vector2(17,28),"居家手记  %d/3"%count,20,Kraft.INK,paper_title)
+	line_text(p+Vector2(w-91.,26),"F7 收起",15,Kraft.MUTED,paper_body,72.,HORIZONTAL_ALIGNMENT_RIGHT)
+	for i in Ritual.ORDER.size():
+		var start:=p+Vector2(17.+float(i)*(w-30.)/3.,40)
+		var width:=(w-47.)/3.
+		if done.has(Ritual.ORDER[i]):
+			draw_line(start,start+Vector2(width,0.7),Kraft.PENCIL,2.1,true)
+		else:kraft.rule(self,start,width)
+	for i in Ritual.ORDER.size():
+		var key:String=Ritual.ORDER[i]
+		var finished:=done.has(key)
+		var y:=66.+25.*float(i)
+		var mark:=p+Vector2(20,y-5.)
+		if finished:
+			draw_polyline(PackedVector2Array([mark+Vector2(-4,0),mark+Vector2(-.5,3.2),mark+Vector2(5.5,-4.6)]),Kraft.PENCIL,1.8,true)
+		else:draw_circle(mark,3.1,Kraft.MUTED,false,1.1,true)
+		line_text(p+Vector2(32,y),str(done[key]) if finished else str(Ritual.TITLES[key]),16,Kraft.INK,paper_body)
+	line_text(p+Vector2(14,150),ritual_notice if fresh else ("顺序不限，进度自动保存。" if active else ("这页已保存。" if count==3 else "自愿记录，随时都可以开始。")),14,Kraft.MUTED,paper_body)
+	if active:
+		var hint:="完成后会自动写进这页。"
+		if not done.has("meal"):hint="煎蛋不熟悉？对准冰箱看右上角。"
+		elif not done.has("drink"):hint="窗边泡茶，或在厨房手冲。"
+		elif not done.has("wash"):hint="端盘到水槽，按 F 放好再冲洗。"
+		line_text(p+Vector2(16,175),hint,14,Kraft.MUTED,paper_body)
+	else:
+		line_text(p+Vector2(16,178),"N  写下一页" if count==3 else "N  开始记录",16,Kraft.INK,paper_title)
+		if int(page.last.day)>0:line_text(p+Vector2(16,197),"最近完成：第 %d 天"%int(page.last.day),14,Kraft.MUTED,paper_body)
+
 
 func journal() -> void:
 	var p:=panel(908,584,"FIELD NOTES    /    CONTACT SHEET","光影手记")
@@ -208,22 +403,28 @@ func journal() -> void:
 		button("next",Rect2(p+Vector2(783,515),Vector2(84,40)),"下一页")
 
 func settings() -> void:
-	var p:=panel(692,494,"PREFERENCES","游戏设置")
-	line_text(p+Vector2(35,156),"渲染方式",18)
+	var p:=panel(748,574,"PREFERENCES","游戏设置")
+	line_text(p+Vector2(35,148),"画质",19,IVORY)
 	for i in 4:
 		var q:int=[0,1,3,2][i]
-		button("quality_%d"%q,Rect2(p+Vector2(33+i*157,174),Vector2(150,46)),["流畅光栅","均衡光追","完整路径追踪","精致实时光追"][q],q==room.s.quality)
-	line_text(p+Vector2(35,258),"空间音效",17)
-	button("sound",Rect2(p+Vector2(185,229),Vector2(110,41)),"开启" if room.s.sound else "静音")
-	button("hand",Rect2(p+Vector2(330,229),Vector2(202,41)),"手部动作  ·  "+("开启" if room.s.hand else "关闭"))
-	line_text(p+Vector2(35,314),"鼠标灵敏度",17)
-	button("sensitivity",Rect2(p+Vector2(185,286),Vector2(110,41)),["舒缓","标准","灵敏"][room.s.sensitivity])
-	button("fullscreen",Rect2(p+Vector2(330,286),Vector2(145,41)),"切换全屏")
-	button("time_speed",Rect2(p+Vector2(482,286),Vector2(177,41)),"房间时钟  ·  "+room.clockwork.SPEED_LABELS[int(room.clockwork.data.speed)])
-	line_text(p+Vector2(35,372),"Shift 快走    C 蹲下    R 床边休息    F 拍照",16,PALE)
-	line_text(p+Vector2(35,402),"%s   ·   %d FPS" % [room.gpu_name,Engine.get_frames_per_second()],14,PALE,mono)
-	button("quit",Rect2(p+Vector2(35,427),Vector2(160,42)),"保存并退出")
-	button("upscaler",Rect2(p+Vector2(326,427),Vector2(323,42)),"重建方式   /   "+("FSR 2.2 时域" if room.s.temporal else "FSR 1.0 空域"))
+		button("quality_%d"%q,Rect2(p+Vector2(34+i*173,162),Vector2(166,41)),["流畅光栅","均衡光追","静止路径参考","精致实时光追"][q],q==room.s.quality)
+	var description:Array[String]=["以栅格光照运行，适合兼容模式。","混合光追，适合在整套住宅连续走动。","停驻观察复杂间接光与反射，走动时降低采样成本。","四次反弹和时域降噪，保留移动时的间接光与反射。"]
+	line_text(p+Vector2(35,231),description[int(room.s.quality)],16,PALE)
+	var screen:Vector2i=room.get_window().size
+	var internal:Vector2i=Vector2i(Vector2(screen)*room.get_viewport().scaling_3d_scale)
+	line_text(p+Vector2(35,260),"%s   ·   %d × %d 输出   /   %d × %d 内部"%[room.render_label(),screen.x,screen.y,internal.x,internal.y],14,PALE,mono)
+	button("upscaler",Rect2(p+Vector2(35,278),Vector2(209,39)),"重建  ·  "+("FSR 2 时域" if room.s.temporal else "FSR 1 空域"))
+	button("mirror_detail",Rect2(p+Vector2(253,278),Vector2(184,39)),"镜面  ·  "+["省资源","自适应","高细节"][room.s.mirror_detail])
+	button("fullscreen",Rect2(p+Vector2(446,278),Vector2(137,39)),"切换全屏")
+	draw_line(p+Vector2(35,338),p+Vector2(714,338),Color(1,1,1,.15))
+	line_text(p+Vector2(35,372),"视角与音效",19,IVORY)
+	button("head_motion",Rect2(p+Vector2(35,389),Vector2(156,39)),"步态  ·  "+["关闭","舒缓","自然"][room.s.head_motion])
+	button("sensitivity",Rect2(p+Vector2(200,389),Vector2(176,39)),"鼠标  ·  "+["舒缓","标准","灵敏"][room.s.sensitivity])
+	button("hand",Rect2(p+Vector2(385,389),Vector2(155,39)),"身体  ·  "+("可见" if room.s.hand else "隐藏"))
+	button("sound",Rect2(p+Vector2(549,389),Vector2(165,39)),"音效  ·  "+("开启" if room.s.sound else "静音"))
+	button("time_speed",Rect2(p+Vector2(35,438),Vector2(209,39)),"房间时钟  ·  "+room.clockwork.SPEED_LABELS[int(room.clockwork.data.speed)])
+	line_text(p+Vector2(258,464),"回到第一人称后按 F3，看走动时的帧时间。",15,PALE)
+	button("quit",Rect2(p+Vector2(35,506),Vector2(158,41)),"保存并退出")
 
 func rest_panel() -> void:
 	var p:=panel(688,427,"BEDSIDE    /    REST","睡到什么时候？")
@@ -241,7 +442,12 @@ func _draw() -> void:
 	buttons.clear()
 	if not room or not room.ready_for_play:
 		draw_rect(Rect2(Vector2.ZERO,size),INK)
-		line_text(size*.5+Vector2(-120,0),"栖间   Afterlight",30,IVORY,serif)
+		line_text(Vector2(0,size.y*.5),"栖间   Afterlight",30,IVORY,serif,size.x,HORIZONTAL_ALIGNMENT_CENTER)
+		var status:="正在准备住宅…"
+		if room:
+			var current:Variant=room.get("load_status")
+			if current is String and not current.is_empty():status=current
+		line_text(Vector2(0,size.y*.5+37.),status,16,PALE,sans,size.x,HORIZONTAL_ALIGNMENT_CENTER)
 		return
 	match room.mode:
 		"menu":menu()
@@ -276,7 +482,7 @@ func _draw() -> void:
 		"home_sofa":
 			if not room.home.quiet:
 				draw_texture_rect(fade_bottom,Rect2(0,size.y-95,size.x,95),false)
-				line_text(Vector2(35,size.y-29),"鼠标 环顾     空格 提灯     R 吃早餐     H 隐藏界面     E 起身" if room.home.seat_kind=="patioseat" else "鼠标 环顾     空格 电视开关     R 换台     L 观影灯光     H 隐藏界面     E 起身",16,PALE)
+				line_text(Vector2(35,size.y-29),"鼠标 环顾     空格 提灯     R 吃早餐     H 隐藏界面     E 起身" if room.home.seat_kind=="patioseat" else ("鼠标 环顾     E / Esc 起身     起身后可冲水、洗手" if room.home.seat_kind=="toilet" else "鼠标 环顾     空格 电视开关     R 换台     L 观影灯光     H 隐藏界面     E 起身"),16,PALE)
 		"bedrest":
 			if not room.bed_rest.quiet:
 				draw_texture_rect(fade_bottom,Rect2(0,size.y-100,size.x,100),false)
@@ -296,12 +502,16 @@ func _draw() -> void:
 			line_text(Vector2(35,size.y-28),"鼠标操作       Backspace  返回桌面",15)
 			button("focus_pc",Rect2(size.x-340,size.y-64,169,40),"F2  回到显示器" if room.monitor_focus.focused else "F2  放大显示器")
 			button("leave_pc",Rect2(size.x-157,size.y-64,123,40),"离开电脑")
+	if room.mode=="mirror" or (room.mode=="play" and not room.quiet_walk):interaction_guide()
+	if room.mode=="play" and not room.quiet_walk:ritual_hud()
 	if room.budget.display:room.budget.draw(self)
 	room.spotmeter.draw(self)
 	if notice!="" and Time.get_ticks_msec()<notice_until:
-		var width:=sans.get_string_size(notice,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+48
-		draw_rect(Rect2((size.x-width)/2,67,width,40),Color(.08,.12,.095,.94))
-		line_text(Vector2((size.x-width)/2,94),notice,17,IVORY,sans,width,HORIZONTAL_ALIGNMENT_CENTER)
+		if room.mode in ["play","mirror"]:paper_sign("notice",notice,67.,17)
+		else:
+			var width:=sans.get_string_size(notice,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+48
+			draw_rect(Rect2((size.x-width)/2,67,width,40),Color(.08,.12,.095,.94))
+			line_text(Vector2((size.x-width)/2,94),notice,17,IVORY,sans,width,HORIZONTAL_ALIGNMENT_CENTER)
 	if flash>0:
 		draw_rect(Rect2(Vector2.ZERO,size),Color(1,.98,.91,flash))
 	if transition_alpha>0:

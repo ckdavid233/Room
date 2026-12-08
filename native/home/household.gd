@@ -5,6 +5,7 @@ const BASIN=Vector3(6.045,.753,-5.20)
 var home
 var ledger=preload("res://home/ledger.gd").new()
 var sofa:Node3D
+var sofa_textiles:Node3D
 var plate:RigidBody3D
 var pears:Array[RigidBody3D]=[]
 var oven=preload("res://home/oven.gd").new()
@@ -21,6 +22,7 @@ func setup(h) -> void:
 	var d:Dictionary=home.d
 	d.merge({"coffee":{},"settee":true,"fruit_day":home.room.s.day,"eaten":[],"fruit_count":0,"cinema":{}},false)
 	sofa=place(preload("res://home/scans/settee.glb"),Vector3(4.77,.009,1.20),PI*.5)
+	sofa_textiles=place(preload("res://home/settee-textiles.glb"),Vector3.ZERO)
 	fit_sofa()
 	home.hit(Vector3(3.55,.85,.47),Vector3(.31,.12,.38),"swatches")
 	place(preload("res://home/scans/plant.glb"),Vector3(8.59,.004,3.59),2.1)
@@ -33,6 +35,8 @@ func setup(h) -> void:
 		shape.radius=.037
 		var fruit:RigidBody3D=home.room.props.body(["秋梨","青梨","香梨"][i],.17,fruit_at(i),shape,home.room.s.props)
 		fruit.set_meta("impact_sound","linen")
+		fruit.set_meta("grip_point",Vector3(.026,-.009,.009))
+		fruit.set_meta("grip_close",.68)
 		var pear:=preload("res://home/scans/pear.glb").instantiate()
 		fruit.add_child(pear)
 		pear.rotation=Vector3(.2*i,i*2.39,.15-.13*i)
@@ -43,6 +47,8 @@ func setup(h) -> void:
 	plate=home.room.props.body("白瓷早餐盘",.39,P,shape,home.room.s.props)
 	plate.set_meta("action","home_plate")
 	plate.set_meta("impact_sound","ceramic")
+	plate.set_meta("grip_point",Vector3(.122,.003,.045))
+	plate.set_meta("grip_close",.63)
 	var pick:=Area3D.new()
 	pick.set_meta("action","home_plate")
 	plate.add_child(pick)
@@ -60,6 +66,7 @@ func setup(h) -> void:
 	oven.setup(self,home)
 func fit_sofa() -> void:
 	sofa.visible=bool(home.d.settee)
+	sofa_textiles.visible=sofa.visible
 	home.item("LivingSofa").visible=not home.d.settee
 	home.item("WovenThrow").visible=not home.d.settee
 	if home.sofa_base:

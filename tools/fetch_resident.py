@@ -44,7 +44,7 @@ def main():
     if arg.thumbs:
         names=[k for k in rows if k.endswith('.thumb') and any(k.startswith(prefix) for prefix in ['clothes/male_','clothes/shoes','hair/short'])]
     else:
-        dirs=['clothes/male_casualsuit05/','clothes/shoes01/','hair/short02/','eyes/low-poly/','eyebrows/eyebrow004/']
+        dirs=['clothes/male_casualsuit05/','clothes/shoes01/','hair/short04/','eyes/low-poly/','eyebrows/eyebrow004/']
         names=[k for k in rows if (any(k.startswith(p) for p in dirs) and not k.endswith(('.thumb','_ao.png'))) or (k.startswith('eyes/materials/') and ('brown' in k and k.endswith('.png')))]
     with ThreadPoolExecutor(5) as threads:files=list(threads.map(lambda s:fetch(s,rows[s]),names))
     if arg.thumbs:

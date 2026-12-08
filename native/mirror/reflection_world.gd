@@ -48,7 +48,8 @@ func register(value:Variant) -> void:
 	rows[id]=row
 
 func sync() -> void:
-	for row:Dictionary in rows.values():
+	for id in rows:
+		var row:Dictionary=rows[id]
 		var n:VisualInstance3D=row.node
 		var handle:RID=row.rid
 		var show_:bool=n.is_visible_in_tree()

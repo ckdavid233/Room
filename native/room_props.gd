@@ -125,9 +125,15 @@ func setup(saved: Dictionary, person: CharacterBody3D) -> void:
 	handle.outer_radius=.039
 	var h:=visual(mug,handle,glaze,Vector3(.054,0,0))
 	h.rotation.x=PI/2
+	# Centre of the torus cross-section at the outer edge of the handle.
+	mug.set_meta("grip_point",Vector3(.0855,0.,0.))
+	mug.set_meta("grip_close",.94)
+	mug.set_meta("mug_handle",true)
 	var book_shape:=BoxShape3D.new()
 	book_shape.size=Vector3(.167,.033,.235)
 	var book:=body("靛蓝速写本",.32,center+Vector3(.11,.548,.055),book_shape,saved)
+	book.set_meta("grip_point",Vector3(.080,0.,.065))
+	book.set_meta("grip_close",.60)
 	visual(book,box_model(Vector3(.163,.026,.23)),material("e0d6bb"),Vector3.ZERO)
 	var cloth:=material("283c4a",.94)
 	for side in [-1,1]:
@@ -145,7 +151,7 @@ func setup(saved: Dictionary, person: CharacterBody3D) -> void:
 func take(b:RigidBody3D) -> void:
 	release()
 	held=b
-	distance=.76
+	distance=.65
 	orienting=false
 	keep_rotation=false
 	aim_rotation=b.global_basis.get_rotation_quaternion()
@@ -182,8 +188,8 @@ func rotate_hand(delta:Vector2,camera:Camera3D) -> void:
 	var vertical:=Quaternion(camera.global_basis.x,-delta.y*.008)
 	aim_rotation=(horizontal*vertical*aim_rotation).normalized()
 
-func hand_ray(camera:Camera3D,reach:float) -> Dictionary:
-	var q:=PhysicsRayQueryParameters3D.create(camera.global_position,camera.global_position-camera.global_basis.z*reach)
+func hand_ray(camera:Camera3D,reach:float,view_offset:=Vector3.ZERO) -> Dictionary:
+	var q:=PhysicsRayQueryParameters3D.create(camera.global_position,camera.global_position-camera.global_basis.z*reach+view_offset)
 	q.exclude=[held.get_rid(),player.get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
@@ -199,7 +205,10 @@ func place_on_surface(camera:Camera3D) -> bool:
 		offset=0.
 		for point:Vector3 in shape.points:offset=maxf(offset,-point.y)
 	else:offset=shape.size.y*.5
-	var pose:=Transform3D(Basis(Vector3.UP,held.rotation.y),hit.position+Vector3.UP*(offset+.008))
+	# The ceramic foot is only 1 mm above the bottom of its cylinder.
+	# Leave 2 mm of clearance to the collider to avoid a visible drop on F.
+	var clearance:=.002 if held.get_meta("mug_handle",false) else .008
+	var pose:=Transform3D(Basis(Vector3.UP,held.rotation.y),hit.position+Vector3.UP*(offset+clearance))
 	var q:=PhysicsShapeQueryParameters3D.new()
 	q.shape=shape
 	q.transform=pose
@@ -212,15 +221,29 @@ func place_on_surface(camera:Camera3D) -> bool:
 func follow(camera:Camera3D,delta:float) -> void:
 	if held:
 		var reach:=distance
-		var obstacle:=hand_ray(camera,reach+.10)
-		if not obstacle.is_empty():reach=maxf(.20,minf(reach,camera.global_position.distance_to(obstacle.position)-.11))
-		var target:=camera.global_position-camera.global_basis.z*reach
+		var mug:bool=held.get_meta("mug_handle",false)
+		var view_offset:=Vector3.ZERO
+		if mug:
+			# Keep the mug below the crosshair and its handle on the right;
+			# use world up so a glance down does not tip the cup.
+			view_offset=camera.global_basis.x*.02-Vector3.UP*.13
+			if not keep_rotation:
+				var right:=camera.global_basis.x
+				right.y=0.
+				right=right.normalized()
+				var handle:=right.rotated(Vector3.UP,-.30)
+				aim_rotation=Basis(handle,Vector3.UP,handle.cross(Vector3.UP)).get_rotation_quaternion()
+		var obstacle:=hand_ray(camera,reach+.10,view_offset)
+		if not obstacle.is_empty():
+			var obstacle_depth:float=(camera.global_position-obstacle.position).dot(camera.global_basis.z)
+			reach=maxf(.20,minf(reach,obstacle_depth-.11))
+		var target:=camera.global_position-camera.global_basis.z*reach+view_offset
 		target.y=clampf(target.y,.11,2.87)
-		var barrier:=hand_ray(camera,reach)
+		var barrier:=hand_ray(camera,reach,view_offset)
 		if not barrier.is_empty():target=barrier.position+barrier.normal*.075
 		var velocity:Vector3=((target-held.position)*12).limit_length(2.6)
 		held.linear_velocity=held.linear_velocity.lerp(velocity,1-exp(-24*delta))
-		if keep_rotation:
+		if keep_rotation or mug:
 			var turn:Quaternion=(aim_rotation*held.global_basis.get_rotation_quaternion().inverse()).normalized()
 			if turn.w<0:turn=-turn
 			var angle:=turn.get_angle()

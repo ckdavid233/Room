@@ -28,6 +28,11 @@ var elapsed:=0.
 var current_pose:=-1.
 var ready_rig:=false
 var max_stretch:=0.
+var alignment:=0
+var align_side:=-1
+var align_hint_ready:=false
+var making:=false
+var make_offsets:=PackedVector3Array()
 
 func setup(game) -> void:
 	room=game
@@ -69,6 +74,12 @@ func setup(game) -> void:
 				points[i]=rest[i]+crease[i]
 		last=points.duplicate()
 		apply_joints()
+	alignment=0 if room.s.made else clampi(room.s.linen_alignment,0,2)
+	for side in 2:
+		if (alignment&(1<<side))!=0:soften_corner(side,true)
+	if alignment!=0:
+		last=points.duplicate()
+		apply_joints()
 	set_physics_process(false)
 
 func sync_rest() -> void:
@@ -80,6 +91,10 @@ func sync_rest() -> void:
 func reset(clear_save:=true) -> void:
 	if not ready_rig:return
 	grabbed=-1
+	align_side=-1
+	align_hint_ready=false
+	making=false
+	make_offsets.clear()
 	sync_rest()
 	points=rest.duplicate()
 	last=rest.duplicate()
@@ -89,7 +104,10 @@ func reset(clear_save:=true) -> void:
 	settled=true
 	elapsed=0
 	set_physics_process(false)
-	if clear_save:room.s.cloth=[]
+	if clear_save:
+		room.s.cloth=[]
+		room.s.linen_alignment=0
+		alignment=0
 
 func pinch() -> bool:
 	if not ready_rig or room.in_transition or room.mode!="play" or room.props.held or room.action_id!="bed":return false
@@ -109,6 +127,13 @@ func pinch() -> bool:
 			best=off
 	if chosen<0:return false
 	grabbed=chosen
+	align_side=corner_side(chosen) if not room.s.made else -1
+	align_hint_ready=false
+	if align_side>=0:
+		if (alignment&(1<<align_side))!=0:
+			room.hud.tell("这一角已经对齐。")
+		else:
+			room.hud.tell("抓住被角往床头拉，到位后松手。")
 	target=points[chosen]
 	origin=target
 	elapsed=0
@@ -136,14 +161,99 @@ func bound_target() -> void:
 	target=target.clamp(Vector3(-2.35,.25,-2.55),Vector3(.25,1.48,-.17))
 	target.y=maxf(target.y,mattress(target))
 
-func release() -> void:
+# Just the outer particles of the head hem participate in optional making.
+func corner_side(index:int) -> int:
+	if index<0 or index>=2*cols:return -1
+	var column:=index%cols
+	if column<=1:return 0
+	if column>=cols-2:return 1
+	return -1
+
+func near_alignment() -> bool:
+	if align_side<0 or grabbed<0:return false
+	var end:=made[grabbed]
+	var direction:=end-origin
+	direction.y=0.
+	var gap:=direction.length()
+	# The other half can move the current corner closer before it is gripped.
+	# Measure from the actual pickup point, with a short deliberate correction.
+	if gap<.02:
+		direction=end-loose[grabbed]
+		direction.y=0.
+	if direction.length_squared()<.00006:return false
+	var travel:=target-origin
+	travel.y=0.
+	var remainder:=end-target
+	remainder.y=0.
+	var followed:=target-points[grabbed]
+	followed.y=0.
+	return travel.dot(direction.normalized())>=clampf(gap*.54,.013,.048) and remainder.length()<clampf(gap*.66,.034,.076) and followed.length()<.085
+
+func soften_corner(side:int, restore_points:=false) -> void:
+	for i in points.size():
+		var column:=i%cols
+		var row:=i/cols
+		var across:=column if side==0 else cols-1-column
+		if row>2 or across>2:continue
+		var blend:=pow(1.0-float(row)/3.0,2)*pow(1.0-float(across)/3.0,2)
+		crease[i]=(made[i]-rest[i])*blend
+		if restore_points:points[i]=rest[i]+crease[i]
+
+func begin_making() -> void:
+	make_offsets.resize(points.size())
+	for i in points.size():make_offsets[i]=points[i]-rest[i]
+	making=true
+	room.s.made=true
+	room.s.linen_alignment=0
+	alignment=0
+	room.s.cloth=[]
+	room.goals.bed=1.0
+	room.cushion.rest_on_bed()
+	room.refresh_audio()
+	room.update_fills()
+	room.hud.tell("两边都拉齐了，被面正在落平。")
+	room.save_game()
+
+func follow_making() -> void:
+	var pose:float=room.poses.bed
+	var blend:=smoothstep(0.,1.,pose)
+	current_pose=pose
+	for i in points.size():
+		rest[i]=loose[i].lerp(made[i],blend)
+		points[i]=rest[i]+make_offsets[i]*(1.0-blend)
+	apply_joints()
+	if pose>=1.0:
+		reset(false)
+		room.hud.tell("铺平了。")
+
+func release(allow_alignment:=true) -> void:
 	if grabbed<0:return
+	var side:=align_side
+	var aligned:=allow_alignment and near_alignment()
+	var moved_corner:=target.distance_to(origin)>.073
 	for i in points.size():
 		var disp:=points[i]-rest[i]
 		crease[i]=Vector3(disp.x*.81,disp.y*.31,disp.z*.81).limit_length(.48)
 	grabbed=-1
+	align_side=-1
+	align_hint_ready=false
 	elapsed=0
 	room.sfx("linen",rig.to_global(target))
+	if aligned:
+		alignment|=1<<side
+		room.s.linen_alignment=alignment
+		if alignment==3:
+			begin_making()
+			return
+		soften_corner(side)
+		room.hud.tell("这一角对齐了，再拉床头另一侧。")
+	elif side>=0 and allow_alignment:
+		if moved_corner and (alignment&(1<<side))!=0:
+			alignment&=~(1<<side)
+			room.s.linen_alignment=alignment
+			room.hud.tell("这一角松开了，可以重新拉齐。")
+		elif (alignment&(1<<side))==0:
+			room.hud.tell("还差一点，向床头拉，等提示后再松手。")
 	save_offsets()
 
 func save_offsets() -> void:
@@ -159,6 +269,9 @@ func mattress(p:Vector3) -> float:
 	return .657-.37*smoothstep(-.008,.115,edge)
 
 func _physics_process(delta:float) -> void:
+	if making:
+		follow_making()
+		return
 	if not ready_rig or settled:return
 	elapsed+=delta
 	var dt:=minf(delta,STEP*1.45)
@@ -206,6 +319,9 @@ func _physics_process(delta:float) -> void:
 			points[i]=p
 	for i in points.size():max_v=maxf(max_v,last[i].distance_squared_to(points[i]))
 	apply_joints()
+	if align_side>=0 and (alignment&(1<<align_side))==0 and not align_hint_ready and near_alignment():
+		align_hint_ready=true
+		room.hud.tell("被角到位，松手。")
 	if grabbed<0 and (elapsed>3.2 or (elapsed>.45 and max_v<.0000013)):
 		settled=true
 		set_physics_process(false)

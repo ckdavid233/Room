@@ -50,7 +50,7 @@ def evaluated(coords):
 base=evaluated(data["vertices"])
 hand=bpy.data.objects.new("RightHand",base);bpy.context.collection.objects.link(hand)
 hand.shape_key_add(name="Rest")
-for key,label in [("pinch","Pinch"),("wrap","Hold")]:
+for key,label in [("pinch","Pinch"),("wrap","Hold"),("point","Point")]:
     other=evaluated(data[key])
     shape=hand.shape_key_add(name=label)
     for i,v in enumerate(other.vertices):shape.data[i].co=v.co
@@ -86,4 +86,4 @@ garment("UpperSleeve",[(-.043,.030,.030),(-.036,.047,.040),(-.024,.056,.052),(-.
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(ART/"FieldHand.blend"))
 bpy.ops.export_scene.gltf(filepath=str(OUT/"field-hand.glb"),export_format='GLB',export_morph=True,export_morph_normal=True)
-(OUT/"anchors.json").write_text(json.dumps({k:data[k] for k in ["pinch_at","grip_at","arm"]}),encoding="utf8")
+(OUT/"anchors.json").write_text(json.dumps({k:data[k] for k in ["pinch_at","grip_at","point_at","arm"]}),encoding="utf8")

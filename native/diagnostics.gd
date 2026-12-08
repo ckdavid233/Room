@@ -64,6 +64,35 @@ func run(game) -> void:
 	if target_dir=="":target_dir=OS.get_cache_dir().path_join("afterlight-qa")
 	DirAccess.make_dir_recursive_absolute(target_dir)
 	await settle(32)
+	if OS.get_cmdline_user_args().has("--life-detail-check"):
+		await preload("res://home/life_detail_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	var args:=OS.get_cmdline_user_args()
+	if args.has("--fridge-check") or args.has("--fridge-reload-check") or args.has("--fridge-shelf-check"):
+		var fridge=preload("res://home/fridge_storage_checks.gd").new()
+		if args.has("--fridge-reload-check"):await fridge.verify_reload(self,room)
+		elif args.has("--fridge-shelf-check"):await fridge.verify_shelf_reload(self,room)
+		else:await fridge.run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if OS.get_cmdline_user_args().has("--paper-check"):
+		await preload("res://guide/paper_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if OS.get_cmdline_user_args().has("--grinder-check"):
+		await preload("res://home/hand_grinder_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
+	if OS.get_cmdline_user_args().has("--embodiment-check"):
+		await preload("res://hands/embodiment_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
 	if OS.get_cmdline_user_args().has("--return-check") or OS.get_cmdline_user_args().has("--leave-check"):
 		await preload("res://camera/return_checks.gd").new().run(self,room,OS.get_cmdline_user_args().has("--return-check"))
 		print("QA RESULT ", "PASS" if failed.is_empty() else failed)

@@ -27,10 +27,18 @@ func run(t,g) -> void:
 		g.spotmeter.toggle(true)
 		await a.wait_real(.48)
 		var dark:float=await a.luminance(Rect2(.32,.31,.36,.37))
+		if k=="Floor":
+			var shade:StandardMaterial3D=h.finishes.materials.get("FloorShade")
+			t.check(shade!=null and is_zero_approx(shade.emission_energy_multiplier),"floor lamp cloth stays nonemissive when off")
 		h.lighting.change(k,false)
 		await a.wait_real(.68);await t.settle(21)
 		var hdr_on:float=g.spotmeter.value
 		var bright:float=await a.luminance(Rect2(.32,.31,.36,.37))
+		if k=="Floor":
+			var shade:StandardMaterial3D=h.finishes.materials.get("FloorShade")
+			t.check(shade!=null and shade.emission_energy_multiplier>.15 and shade.emission_energy_multiplier<.60,"warm cloth transmission follows the floor circuit")
+			g.hud.notice=""
+			await t.shot("lounge-floor-light-close")
 		var ev:=log(maxf(.0001,bright)/maxf(.0001,dark))/log(2.)
 		print("QA CIRCUIT ",k," off=",snappedf(dark,.0001)," on=",snappedf(bright,.0001)," display_EV=",snappedf(ev,.01)," HDR_delta_EV=",snappedf(g.spotmeter.ev,.01)," spot_before=",snappedf(hdr_off,.0001)," spot_after=",snappedf(hdr_on,.0001))
 		t.check(g.spotmeter.samples>1 and g.spotmeter.ev>.08,"live HDR spot responds to "+str(k))

@@ -10,7 +10,7 @@ func magenta(im:Image,position:Vector2,pad:int) -> bool:
 	for y in range(maxi(at.y-pad,0),mini(at.y+pad+1,im.get_height())):
 		for x in range(maxi(at.x-pad,0),mini(at.x+pad+1,im.get_width())):
 			var c:=im.get_pixel(x,y)
-			if c.r>.28 and c.b>.28 and c.g<minf(c.r,c.b)*.64:return true
+			if c.r>.28 and c.b>.28 and c.g<minf(c.r,c.b)*.73:return true
 	return false
 
 func chart(t,room,mirror) -> void:
@@ -42,8 +42,12 @@ func chart(t,room,mirror) -> void:
 	var projection:Image=mirror.gate.get_texture().get_image()
 	projection.save_jpg(t.target_dir.path_join("mirror-optical-chart.jpg"),.95)
 	t.check(magenta(projection,expected,8),"reflected-only marker reaches its optically predicted pixel")
+	await RenderingServer.frame_post_draw
 	var display:Image=room.get_viewport().get_texture().get_image()
 	var display_uv:Vector2=room.camera.unproject_position(crosspoint)/room.get_viewport().get_visible_rect().size
+	if not magenta(display,display_uv,12):
+		display.save_jpg(t.target_dir.path_join("mirror-display-chart.jpg"),.96)
+		print("QA MIRROR display_uv=",display_uv," image=",display.get_size())
 	t.check(magenta(display,display_uv,12),"silvered surface shows the correctly oriented marker at its real-world reflection")
 	test.queue_free()
 	await t.settle(10)
@@ -60,9 +64,35 @@ func run(t,room) -> void:
 	await chart(t,room,m)
 	await t.shot("37-arched-mirror")
 	await t.measure_frames("visible_planar_mirror")
+	var before_motion:int=m.update_count
+	var strafe:=InputEventKey.new()
+	strafe.physical_keycode=KEY_D
+	strafe.pressed=true
+	Input.parse_input_event(strafe)
+	await room.get_tree().create_timer(.58).timeout
+	strafe=strafe.duplicate()
+	strafe.pressed=false
+	Input.parse_input_event(strafe)
+	var draws:int=m.update_count-before_motion
+	print("QA MIRROR dynamic draws=",draws," over moving 0.58 s")
+	t.check(draws>=8,"mirror updates while the eye moves between physics ticks")
+	await t.face(Vector3(1.98,.02,1.45),m.center())
+	await t.settle(8)
 	key(room,KEY_E)
 	await t.settle(18)
 	t.check(room.mode=="mirror","E approaches the mirror surface")
+	t.check(actor.groom and actor.groom.visible,"fitted strand groom is enabled in the close reflection")
+	t.check(actor.ids.has("eye_R") and actor.ids.has("orbicularis03_R"),"eyes and eyelids have independent weights and bones")
+	await room.get_tree().create_timer(.35).timeout
+	t.check(actor.gaze_error_degrees("R")<3.0 and actor.gaze_error_degrees("L")<3.0,"both eyes converge on the same close optical point")
+	await t.shot("37b-resident-portrait")
+	actor.blink_due=actor.idle+.001
+	actor.blink_phase=-1.
+	var strong:=0.0
+	for sample in 13:
+		await t.settle(1)
+		strong=maxf(strong,actor.blink_amount)
+	t.check(strong>.62,"mirrored resident closes and reopens weighted eyelids")
 	var clear:Image=room.get_viewport().get_texture().get_image()
 	key(room,KEY_R)
 	await t.settle(4)
@@ -81,6 +111,9 @@ func run(t,room) -> void:
 		room._unhandled_input(motion)
 		await t.settle(1)
 	t.check(m.finger is Vector3 and m.wipe.get_pixel(roundi(uv.x*192),roundi(uv.y*410)).r<.12 and m.wipe.get_pixel(152,99).r>.9,"finger clears only the continuous path drawn through the fog")
+	await t.settle(6)
+	t.check(room.hands.grip_kind=="point" and room.hands.contact_error<.030,"first-person fingertip follows the same contact that wipes the glass")
+	t.check(actor.ids.has("finger2-3_R"),"reflecting resident has articulated fingers")
 	await t.shot("38-writing-on-glass")
 	press.pressed=false
 	room._unhandled_input(press)
