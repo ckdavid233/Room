@@ -1,13 +1,16 @@
 extends RefCounted
 const SCANS := {
-	"Chalk":["home/paint",.65,.073,1.], "Oak":["surfaces/parquet",.52,.35,.94],
-	"Walnut":["surfaces/walnut",1.38,.41,.68], "SmokedOak":["surfaces/walnut",1.43,.29,.88], "QuarterOak":["surfaces/walnut",.91,.21,.87],
+	"Chalk":["home/paint",.82,.115,1.], "Oak":["surfaces/parquet",.52,.29,1.],
+	"Walnut":["surfaces/walnut",1.38,.34,.86], "SmokedOak":["surfaces/walnut",1.43,.29,.94], "QuarterOak":["surfaces/walnut",.91,.23,.93],
 	"Saddle":["home/saddle",1.12,.135,1.], "Terrazzo":["home/aggregate",.54,.19,1.],
 	"WetStone":["home/aggregate",.58,.27,1.], "Marble":["home/honed",.59,.14,.92],
 	"OutdoorOak":["surfaces/walnut",1.42,.47,.93], "CottonThrow":["home/unbleached",2.71,.54,1.0], "RustStripe":["home/unbleached",2.71,.54,1.0],
 	"Oatmeal":["home/unbleached",2.90,.68,.98], "Indigo":["home/unbleached",3.12,.56,.96],
 	"Fern":["home/unbleached",2.9,.55,.93], "Terry":["home/unbleached",4.8,.88,.98], "FloorShade":["home/unbleached",2.90,.48,.98]
 }
+const ENAMEL_NORMAL=preload("res://home/enamel-normal.png")
+const BRUSH_NORMAL=preload("res://home/brushed-normal.png")
+const CONTACT=preload("res://home/contact-shadows.png")
 var materials:Dictionary={}
 func setup(model:Node3D) -> void:
 	for piece:MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
@@ -45,18 +48,56 @@ func setup(model:Node3D) -> void:
 						m.emission_texture=m.albedo_texture
 						m.emission=Color("#ffd6a5")
 						m.emission_energy_multiplier=0.
-					if key=="Marble" or key=="Walnut":
+					if key=="Marble":
+						m.metallic_specular=.38
 						m.clearcoat_enabled=true
-						m.clearcoat=.085 if key=="Marble" else .105
-						m.clearcoat_roughness=.34
+						m.clearcoat=.055
+						m.clearcoat_roughness=.43
+					if key in ["Oak","Walnut","SmokedOak","QuarterOak"]:
+						m.metallic_specular=.28
+					if key in ["Oatmeal","Indigo"]:
+						# Through-light tint on woven drapes, not additive emission.
+						m.backlight_enabled=true
+						m.backlight=Color(.23,.18,.12)
 				elif key.begins_with("Glaze"):
-					m.metallic_specular=.38
-					m.roughness=.31+float(key.right(1).to_int())*.022
+					m.metallic_specular=.37
+					m.roughness=.35+float(key.right(1).to_int())*.032
+					m.normal_enabled=true
+					m.normal_texture=ENAMEL_NORMAL
+					m.normal_scale=.36
+					m.uv1_scale=Vector3(3.1,3.1,1)
+				elif key=="Petrol":
+					m.normal_enabled=true
+					m.normal_texture=ENAMEL_NORMAL
+					m.normal_scale=.19
+					m.uv1_scale=Vector3(5.6,5.6,1)
+					m.metallic_specular=.27
+					m.roughness=.57
+				elif key=="Brushed":
+					m.normal_enabled=true
+					m.normal_texture=BRUSH_NORMAL
+					m.normal_scale=.27
+					m.uv1_scale=Vector3(1.75,2.8,1)
+					m.metallic=.89
+					m.roughness=.36
+					m.anisotropy_enabled=true
+					m.anisotropy=.53
+				elif key=="Ceiling":
+					m.normal_enabled=true
+					m.normal_texture=preload("res://surfaces/plaster-normal.jpg")
+					m.normal_scale=.073
+					m.uv1_scale=Vector3(.82,.82,1)
+					m.metallic_specular=.08
+					m.roughness=.98
 				elif key=="Kilim":
 					m.albedo_texture=preload("res://surfaces/ushak-wool.jpg")
 					m.normal_enabled=true
 					m.normal_texture=preload("res://surfaces/linen-normal.jpg")
-					m.normal_scale=.21
+					m.normal_scale=.32
+					m.metallic=0.
+					m.metallic_specular=.035
+					m.specular_mode=BaseMaterial3D.SPECULAR_DISABLED
+					m.roughness=.99
 				elif key=="GalleryPhoto":
 					m.albedo_texture=preload("res://surfaces/framed-tetons.jpg")
 				elif key in ["LoggiaGlass","OvenGlass"]:
@@ -71,10 +112,9 @@ func setup(model:Node3D) -> void:
 					m.emission_enabled=true
 					m.emission=Color("#fff0c8")
 					m.emission_energy_multiplier=0.
-			if key in ["Oak","Terrazzo","Kilim","WetStone","OutdoorOak"] and ResourceLoader.exists("res://home/contact-shadows.png"):
-				var floor_mat:StandardMaterial3D=materials[key]
-				floor_mat.ao_enabled=true
-				floor_mat.ao_on_uv2=true
-				floor_mat.ao_texture=load("res://home/contact-shadows.png")
-				floor_mat.ao_light_affect=.68
+				if key in ["Oak","Terrazzo","Kilim","WetStone","OutdoorOak"]:
+					m.ao_enabled=true
+					m.ao_on_uv2=true
+					m.ao_texture=CONTACT
+					m.ao_light_affect=.68
 			piece.set_surface_override_material(i,materials[key])

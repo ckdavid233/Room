@@ -46,7 +46,11 @@ void main(){
 	float sigma_lum=lum(sigma);
 	float edge=clamp(sigma_lum/max(lum(center)+.045,.06),0.,1.);
 	float reaction=1.-smoothstep(.08+2.*sigma_lum,.24+4.*sigma_lum,delta);
-	float weight=params.blend*reaction*(1.-.45*smoothstep(2.,24.,speed))*(1.-.37*edge);
+	// Keep more history only on stationary, depth-matched pixels. As soon as
+	// a silhouette or camera moves, revert to the original responsive blend.
+	float steady=1.-smoothstep(.35,2.5,speed);
+	float keep=mix(params.blend,.89,steady*(1.-.38*edge));
+	float weight=keep*reaction*(1.-.45*smoothstep(2.,24.,speed))*(1.-.37*edge);
 	imageStore(result,pos,vec4(mix(center,history,weight),depth));
 }
 """

@@ -70,12 +70,44 @@ func run() -> void:
 	audit.focus_paused=false
 	check(audit.player.position.x>3.55,"bedroom doorway opens and is physically traversable")
 	var positions:=[Vector3(.37,.033,-1.14),Vector3(5.61,.033,-4.14),Vector3(7.66,.033,1.67)]
-	for i in Audit.CLUES.size():
+	for i in range(2):
 		await aim(audit,positions[i],Audit.CLUES[i].at)
-		check(audit.pick_target()==i,"clue is readable from a walkable stand "+str(i))
+		check(audit.pick_target()==i,"record is readable from a walkable stand "+str(i))
 		trigger(audit,KEY_E)
 		check(audit.found.has(i),"E records clue "+str(i))
-	check(audit.found.size()==3 and audit.targets[-1].visible,"three records unlock the computer")
+	check(audit.threat.visible and not audit.restored and audit.goal_index()==4,"the kitchen event cuts the power and opens a new breaker route")
+	await create_timer(.65).timeout
+	check(audit.room_lights[0].light_energy<.27 and audit.emergency.light_energy<.01,"the isolated scene really changes lighting during the outage")
+	var launched:Vector3=audit.threat.position
+	await create_timer(1.45).timeout
+	check(audit.threat.position.distance_to(launched)>.25,"the silhouette begins moving from its distant start under live physics")
+	# Put both actors on a clear section of the east aisle to test a
+	# reproducible encounter; protection and retreat use the gameplay tick.
+	audit.set_physics_process(false)
+	audit.threat.position=Vector3(8.33,.04,.13)
+	await aim(audit,Vector3(7.52,.035,.13),Vector3(8.33,1.41,.13))
+	var before:Vector3=audit.threat.position
+	audit.threat_delay=0.
+	audit.advance_watcher(.18)
+	check(audit.stalled_by_light and audit.charge<1. and audit.threat.position==before,"aimed flashlight stalls a close threat and uses charge")
+	trigger(audit,KEY_F)
+	for i in 11:
+		audit.advance_watcher(.10)
+		if audit.fallbacks==1:break
+	check(audit.fallbacks==1 and audit.player.position.distance_to(Audit.RETREAT)<.045 and audit.found.size()==2,"unguarded contact returns to the bedroom checkpoint without losing earlier records")
+	check(var_to_str(room.s)==old_save,"a failed audit does not change normal house state")
+	audit.set_physics_process(true)
+	await aim(audit,positions[2],Audit.CLUES[2].at)
+	trigger(audit,KEY_E)
+	check(not audit.found.has(2),"the dark living room cannot be checked until the breaker is restored")
+	await aim(audit,Vector3(4.12,.035,-1.65),Audit.PANEL)
+	check(audit.pick_target()==4,"the physical breaker is aimable beside the bedroom door")
+	trigger(audit,KEY_E)
+	await create_timer(.43).timeout
+	check(audit.restored and audit.emergency.light_energy>.16 and audit.goal_index()==2,"flipping the breaker restores limited light and unlocks the living room")
+	await aim(audit,positions[2],Audit.CLUES[2].at)
+	trigger(audit,KEY_E)
+	check(audit.found.size()==3 and audit.targets[-1].visible,"living room after recovery unlocks the computer")
 	await aim(audit,Vector3(1.62,.033,-.95),Audit.DESK)
 	check(audit.pick_target()==3,"computer can be reached and aimed")
 	trigger(audit,KEY_E)

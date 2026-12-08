@@ -3,15 +3,16 @@ param(
     [switch]$Source,
     [switch]$LegacyFilm,
     [ValidateRange(0.25,1.0)][double]$FixedScale,
-    [ValidateSet('all','life','fridge','paper','grinder','embodiment','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
+    [ValidateSet('all','life','fridge','herb','paper','grinder','embodiment','resolve','circuits','resident','look','house','ferry','room','living','sound','optics','tea','harbour','window','deck','studio','post','mirror','light','clock','yard','materials','silver','interior','visitor','raw','restart')][string]$Suite = 'all'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if ($Source) {
-    $Executable = (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'AfterlightTools/FasterGodot-4.6.4/*_win64.exe')).FullName
+    $engineDir = if ($env:AFTERLIGHT_ENGINE_DIR) { $env:AFTERLIGHT_ENGINE_DIR } else { Join-Path $env:LOCALAPPDATA 'AfterlightTools/FasterGodot-4.6.4' }
+    $Executable = (Get-ChildItem -LiteralPath $engineDir -Filter '*_win64.exe').FullName
 } elseif (-not $Executable) { $Executable = Join-Path $projectRoot 'Windows/Afterlight.exe' }
 if (-not (Test-Path -LiteralPath $Executable)) { throw 'Build the game before running render checks.' }
-$reportDir = Join-Path $env:TEMP ("Afterlight-Verification-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$reportDir = Join-Path $env:TEMP ("Afterlight-Verification-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + "-" + [guid]::NewGuid().ToString("N").Substring(0,8))
 New-Item -Path $reportDir -ItemType Directory | Out-Null
 $env:AFTERLIGHT_QA_DIR = $reportDir
 $log = Join-Path $reportDir 'game.log'
@@ -22,6 +23,7 @@ if ($PSBoundParameters.ContainsKey('FixedScale')) { $options += ('--fixed-scale=
 if ($Suite -eq 'life') { $options += '--life-detail-check' }
 if ($Suite -eq 'fridge') { $options += '--fridge-check' }
 if ($Suite -eq 'paper') { $options += '--paper-check' }
+if ($Suite -eq 'herb') { $options += '--herb-check' }
 if ($Suite -eq 'grinder') { $options += '--grinder-check' }
 if ($Suite -eq 'embodiment') { $options += '--embodiment-check' }
 if ($Suite -eq 'resolve') { $options += '--resolve-check' }

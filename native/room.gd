@@ -735,7 +735,9 @@ func start_play() -> void:
 				pitch=s.pose[2]
 		if post.complete():hud.tell("第 %d 天　%s　/　门边留着远灯岛寄来的折页。"%[s.day,clockwork.stamp])
 		elif post.pending():hud.tell("回信已经寄出。睡醒后再听信篮里的动静。")
-		else:hud.tell("木移门通卧室，玻璃门通阳台。厨房里有鸡蛋，F1 可查看全屋平面。")
+		elif home.PLAN.BED.has_point(Vector2(player.position.x,player.position.z)):
+			hud.tell("从卧室的木移门可去客厅。门外木架有浇水壶；按 F1 看全屋平面。")
+		else:hud.tell("客厅玻璃门通阳台，厨房西侧移门通浴室；按 F1 看全屋平面。")
 	set_mode("play")
 	camera.fov=64
 	follow_player(0.15)
@@ -996,6 +998,7 @@ func _unhandled_input(event:InputEvent) -> void:
 		KEY_F:
 			if mode=="photo":take_photo()
 			elif props.held:
+				if home.herbs.use_held():return
 				if home.household.put_in_sink() or home.household.oven.deposit():return
 				if home.cold_storage.return_held():return
 				if props.held==tea.cup and tea.return_cup():return
@@ -1043,6 +1046,7 @@ func update_target() -> void:
 		if props.held==tea.cup:prompt+="    /    R   啜饮    /    T   皮椅就座"
 		var household_prompt:String=home.household.held_hint()
 		if household_prompt!="":prompt=household_prompt
+		if home.herbs.holding():prompt=home.herbs.held_hint()
 		if props.held==cushion.body:prompt="E  放手    /    F  摆好    /    按住 G 揉松    /    按住左键后松开抛出"
 		return
 	var r:=ray(camera.position,camera.position-camera.global_basis.z*2.5,true)
@@ -1076,6 +1080,7 @@ func update_target() -> void:
 
 func interact() -> void:
 	update_target()
+	if home.herbs.push_glass():return
 	if action_id==hand_grinder.ACTION:
 		hand_grinder.use()
 		return

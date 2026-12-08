@@ -3,6 +3,13 @@ extends Node
 const FloorPlan=preload("res://home/floorplan.gd")
 const SPAWN:=Vector3(.99,.04,-.46)
 const DESK:=Vector3(1.762,1.196,-2.47)
+const PANEL:=Vector3(3.55,1.20,-1.65)
+const RETREAT:=Vector3(2.46,.04,-1.18)
+const SHADOW_START:=Vector3(8.33,.04,2.46)
+const WAYPOINTS:=[Vector3(8.30,.04,1.77),Vector3(8.29,.04,.13),
+	Vector3(7.40,.04,-2.36),Vector3(7.28,.04,-4.02),Vector3(6.46,.04,-4.18),
+	Vector3(4.19,.04,-4.09),Vector3(4.08,.04,-2.34),Vector3(4.41,.04,-1.19),
+	Vector3(3.49,.04,-1.17)]
 const CLUES:=[
 	{"where":"卧室 · 枕边","at":Vector3(-1.08,1.12,-1.69),"note":"床头钟的秒针回了一格。它没有响。"},
 	{"where":"厨房 · 岛台","at":Vector3(5.24,1.12,-3.14),"note":"玻璃杯已干。值班簿却写着：水一直在流。"},
@@ -31,6 +38,22 @@ var geometry:Array[RID]=[]
 var paused_audio:Array[Node]=[]
 var history_text:=""
 var status_due:=0.
+var wearing:ColorRect
+var room_lights:Array[OmniLight3D]=[]
+var base_power:Array[float]=[]
+var emergency:OmniLight3D
+var breaker_handle:MeshInstance3D
+var restored:=false
+var threat:Node3D
+var stalk_audio:AudioStreamPlayer3D
+var threat_destination:=Vector3.ZERO
+var plan_due:=0.
+var step_due:=0.
+var pressure:=0.
+var charge:=1.
+var fallbacks:=0
+var stalled_by_light:=false
+var threat_delay:=0.
 var outline_font:=SystemFont.new()
 
 func setup(game) -> void:
@@ -44,7 +67,17 @@ func open() -> void:
 	if active or not room or not room.ready_for_play or room.mode!="computer":return
 	found.clear()
 	targets.clear()
-	history_text="发现三项异常，然后回到卧室电脑。"
+	history_text="先核对床头钟。查完后，从卧室电脑退出。"
+	restored=false
+	room_lights.clear()
+	base_power.clear()
+	pressure=0.
+	charge=1.
+	fallbacks=0
+	stalled_by_light=false
+	threat_delay=0.
+	plan_due=0.
+	step_due=0.
 	focus_paused=false
 	status_due=0.
 	active=true
@@ -64,6 +97,7 @@ func open() -> void:
 func build_surface() -> void:
 	view=SubViewport.new()
 	view.world_3d=World3D.new()
+	view.audio_listener_enable_3d=true
 	view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	view.msaa_3d=Viewport.MSAA_2X
 	view.use_taa=false
@@ -82,6 +116,11 @@ func build_surface() -> void:
 	image.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	surface.add_child(image)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	wearing=ColorRect.new()
+	wearing.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	wearing.color=Color(.035,.015,.026,0.)
+	surface.add_child(wearing)
+	wearing.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var shade:=TextureRect.new()
 	var veil:=GradientTexture2D.new()
 	veil.gradient=Gradient.new()
@@ -157,8 +196,11 @@ func build_scene() -> void:
 	add_light(Vector3(2.04,1.50,-2.21),Color("#cfaa75"),.35,2.3,false)
 	for i in CLUES.size():
 		make_marker(CLUES[i].at,"0%d"%[i+1],Color("#eed197"))
+	make_marker(PANEL+Vector3(0,.18,0),"应急配电",Color("#f0b975"))
 	make_marker(DESK,"电脑",Color("#d9c0a1"))
-	targets[-1].hide()
+	for i in range(1,targets.size()):targets[i].hide()
+	build_breaker()
+	build_watcher()
 	player=CharacterBody3D.new()
 	player.floor_snap_length=.12
 	player.collision_layer=2
@@ -210,6 +252,76 @@ func add_light(at:Vector3,tint:Color,power:float,radius:float,shadows:bool) -> v
 	light.shadow_enabled=shadows
 	world.add_child(light)
 	light.position=at
+	room_lights.append(light)
+	base_power.append(power)
+
+func block_visual(root_:Node3D,at:Vector3,size_:Vector3,mat:Material) -> MeshInstance3D:
+	var part:=MeshInstance3D.new()
+	var shape:=BoxMesh.new()
+	shape.size=size_
+	part.mesh=shape
+	part.material_override=mat
+	root_.add_child(part)
+	part.position=at
+	return part
+
+func build_breaker() -> void:
+	var cabinet:=StandardMaterial3D.new()
+	cabinet.albedo_color=Color("#424843")
+	cabinet.metallic=.44
+	cabinet.roughness=.54
+	var grip:=StandardMaterial3D.new()
+	grip.albedo_color=Color("#d5ae72")
+	grip.emission_enabled=true
+	grip.emission=Color("#a86c41")
+	grip.emission_energy_multiplier=.26
+	block_visual(world,PANEL,Vector3(.061,.267,.246),cabinet)
+	block_visual(world,PANEL+Vector3(.033,0.,0.),Vector3(.008,.117,.076),cabinet)
+	breaker_handle=block_visual(world,PANEL+Vector3(.052,-.020,0.),Vector3(.037,.066,.044),grip)
+	breaker_handle.rotation.z=.30
+	emergency=OmniLight3D.new()
+	emergency.light_color=Color("#ffb579")
+	emergency.light_energy=0.
+	emergency.omni_range=2.6
+	world.add_child(emergency)
+	emergency.position=PANEL+Vector3(.30,.52,.14)
+
+func build_watcher() -> void:
+	threat=Node3D.new()
+	world.add_child(threat)
+	threat.position=SHADOW_START
+	var ink:=StandardMaterial3D.new()
+	ink.albedo_color=Color("#141b25")
+	ink.roughness=.94
+	ink.emission_enabled=true
+	ink.emission=Color("#141a24")
+	ink.emission_energy_multiplier=.19
+	for piece in [
+		[Vector3(0.,1.57,0.),.13,.31],
+		[Vector3(0.,1.12,0.),.24,.77],
+		[Vector3(-.23,1.03,0.),.077,.58],
+		[Vector3(.23,1.03,0.),.077,.58],
+		[Vector3(-.10,.39,0.),.097,.78],
+		[Vector3(.10,.39,0.),.097,.78]]:
+		var form:=MeshInstance3D.new()
+		var body:=CapsuleMesh.new()
+		body.radius=piece[1]
+		body.height=piece[2]
+		body.radial_segments=12
+		body.rings=5
+		form.mesh=body
+		form.material_override=ink
+		threat.add_child(form)
+		form.position=piece[0]
+	var mantle:=block_visual(threat,Vector3(0.,1.13,.02),Vector3(.39,.53,.20),ink)
+	mantle.rotation.z=.07
+	stalk_audio=AudioStreamPlayer3D.new()
+	stalk_audio.stream=room.sounds.get("step_3")
+	stalk_audio.max_distance=7.
+	stalk_audio.unit_size=.92
+	threat.add_child(stalk_audio)
+	stalk_audio.position.y=.15
+	threat.hide()
 
 func make_marker(at:Vector3,value:String,tint:Color) -> void:
 	var marker:=Label3D.new()
@@ -283,6 +395,15 @@ func _process(delta:float) -> void:
 		status_due=.12
 		resize_view()
 		update_overlay()
+	if active and not focus_paused and is_instance_valid(emergency):
+		var power:=1. if not found.has(1) else (.63 if restored else .12)
+		for i in room_lights.size():
+			room_lights[i].light_energy=move_toward(room_lights[i].light_energy,base_power[i]*power,delta*.22)
+		emergency.light_energy=move_toward(emergency.light_energy,.77 if restored else .0,delta*.65)
+		lamp.light_energy=.72*lerpf(.33,1.,smoothstep(0.,.38,charge))
+		var tint:=wearing.color
+		tint.a=move_toward(tint.a,pressure*.37,delta*.55)
+		wearing.color=tint
 
 func advance_movement(local:Vector3,dt:float) -> void:
 	var prior:=player.position
@@ -302,6 +423,126 @@ func _physics_process(dt:float) -> void:
 	if not active or focus_paused:return
 	var local:=Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0.,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	advance_movement(local,dt)
+	advance_watcher(dt)
+
+func can_see(from_:Vector3,to_:Vector3) -> bool:
+	var query:=PhysicsRayQueryParameters3D.create(from_,to_,1,[player.get_rid()])
+	return world.get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+func route_to(target:Vector3) -> Vector3:
+	var here:=threat.position+Vector3.UP*.78
+	if can_see(here,target+Vector3.UP*.78):return target
+	# Choose an open path around cloned furniture instead of walking through it.
+	var points:Array[Vector3]=[threat.position,target]
+	for node:Vector3 in WAYPOINTS:points.append(node)
+	var costs:Dictionary={0:0.}
+	var first:Dictionary={}
+	var done:Dictionary={}
+	for i in points.size():
+		var best:=-1
+		var dist:=INF
+		for key:int in costs:
+			if not done.has(key) and float(costs[key])<dist:
+				best=key
+				dist=float(costs[key])
+		if best<0:break
+		if best==1:return points[int(first[best])]
+		done[best]=true
+		for next in range(1,points.size()):
+			if next==best or done.has(next):continue
+			var weight:=points[best].distance_to(points[next])
+			if weight<.10 or dist+weight>=float(costs.get(next,INF)):continue
+			if not can_see(points[best]+Vector3.UP*.78,points[next]+Vector3.UP*.78):continue
+			costs[next]=dist+weight
+			first[next]=next if best==0 else first[best]
+	return threat.position
+
+func occupied_wing() -> bool:return player.position.x>3.34
+
+func advance_watcher(dt:float) -> void:
+	if not found.has(1) or not threat.visible:return
+	threat_delay=maxf(0.,threat_delay-dt)
+	var look:=threat.position+Vector3.UP*1.37-camera.global_position
+	var distance:=look.length()
+	stalled_by_light=lamp.visible and charge>.04 and distance<4.6 and (-camera.global_basis.z).dot(look.normalized())>.925 and can_see(camera.global_position,threat.position+Vector3.UP*1.37)
+	if stalled_by_light:
+		charge=maxf(0.,charge-dt*.19)
+	elif not lamp.visible:
+		charge=minf(1.,charge+dt*.29)
+	if charge<=.038:lamp.hide()
+	var close_enough:=occupied_wing() and distance<1.16 and can_see(camera.global_position,threat.position+Vector3.UP*1.26)
+	var pinned:=occupied_wing() and distance<2.55 and not stalled_by_light
+	pressure=clampf(pressure+dt*(1.50 if close_enough and not stalled_by_light else (.21 if pinned else -.66)),0.,1.)
+	if pressure>=1. and close_enough:
+		checkpoint()
+		return
+	if threat_delay>0. or stalled_by_light:return
+	var target:Vector3=player.position if occupied_wing() else Vector3(3.70,.04,-1.17)
+	plan_due-=dt
+	if plan_due<=0.:
+		threat_destination=route_to(target)
+		plan_due=.27
+	var travel:=threat_destination-threat.position
+	travel.y=0.
+	if travel.length()<.12:return
+	var pace:=1.22 if not restored else .95
+	if not occupied_wing():pace=.82
+	var next:=threat.position+travel.limit_length(dt*pace)
+	var side:=travel.normalized().cross(Vector3.UP)*.17
+	for offset:Vector3 in [Vector3.ZERO,side,-side]:
+		if not can_see(threat.position+offset+Vector3.UP*.83,next+offset+Vector3.UP*.83):
+			plan_due=0.
+			return
+	if next.x<3.38:return
+	threat.position=next
+	threat.rotation.y=atan2(travel.x,travel.z)
+	step_due-=dt
+	if step_due<=0. and stalk_audio.stream and distance<7.:
+		step_due=.70
+		stalk_audio.volume_db=lerpf(-26.,-18.,clampf(1.-distance/7.,0.,1.))
+		stalk_audio.pitch_scale=.79 if restored else .88
+		stalk_audio.play()
+
+func play_click(at:Vector3,volume:float) -> void:
+	var source:=AudioStreamPlayer3D.new()
+	source.stream=room.sounds.get("switch")
+	if not source.stream:
+		source.free()
+		return
+	source.volume_db=volume
+	source.max_distance=7.
+	world.add_child(source)
+	source.position=at
+	source.finished.connect(source.queue_free)
+	source.play()
+
+func stage_break() -> void:
+	restored=false
+	threat.position=SHADOW_START
+	threat_destination=SHADOW_START
+	threat.show()
+	threat_delay=1.4
+	plan_due=0.
+	breaker_handle.position.y=PANEL.y-.020
+	breaker_handle.rotation.z=.30
+	play_click(PANEL,-18.)
+
+func checkpoint() -> void:
+	fallbacks+=1
+	found.erase(2)
+	player.position=RETREAT
+	player.reset_physics_interpolation()
+	player.velocity=Vector3.ZERO
+	camera.look_at(Vector3(3.57,1.20,-1.17))
+	yaw=camera.rotation.y
+	pitch=camera.rotation.x
+	pressure=.15
+	charge=1.
+	lamp.show()
+	stalk_audio.stop()
+	stage_break()
+	history_text="它停在门外。前两条记录还在；等手电回稳，再去合闸。"
+	update_overlay()
 
 func target_reachable(at:Vector3) -> bool:
 	var eye:=camera.global_position
@@ -312,29 +553,35 @@ func target_reachable(at:Vector3) -> bool:
 	return hit.is_empty() or hit.position.distance_to(at)<.13
 
 func pick_target() -> int:
-	if found.size()==CLUES.size():
-		return CLUES.size() if target_reachable(DESK) else -1
-	var best:=-1
-	var nearest:=9.
-	for i in CLUES.size():
-		if found.has(i) or not target_reachable(CLUES[i].at):continue
-		var gap:=camera.global_position.distance_to(CLUES[i].at)
-		if gap<nearest:best=i;nearest=gap
-	return best
+	var goal:=goal_index()
+	var at:Vector3=DESK if goal==CLUES.size() else (PANEL if goal==CLUES.size()+1 else CLUES[goal].at)
+	return goal if target_reachable(at) else -1
+
+func goal_index() -> int:
+	if not found.has(0):return 0
+	if not found.has(1):return 1
+	if not restored:return CLUES.size()+1
+	if not found.has(2):return 2
+	return CLUES.size()
 
 func update_overlay() -> void:
 	if not active:return
-	var count:=found.size()
-	var objective:="回卧室电脑结案" if count==CLUES.size() else "异常记录 %d / %d"%[count,CLUES.size()]
-	if count<CLUES.size():
-		for i in CLUES.size():
-			if not found.has(i):
-				objective+="   ·   建议去 "+str(CLUES[i].where)
-				break
+	var goal:=goal_index()
+	var objective:="回卧室电脑结案" if goal==CLUES.size() else ("断电 · 找卧室移门旁的应急配电箱" if goal==CLUES.size()+1 else "异常记录 %d / %d · %s"%[found.size(),CLUES.size(),CLUES[goal].where])
+	for i in CLUES.size():targets[i].visible=i==goal
+	targets[CLUES.size()].visible=goal==CLUES.size()+1
+	targets[-1].visible=goal==CLUES.size()
 	briefing.text="夜间校验     /     "+objective
-	report.text="点击游戏继续，Esc 返回电脑。" if focus_paused else history_text
+	var warning:=""
+	if found.has(1):
+		warning="  手电 %d%%"%roundi(charge*100.)
+		if stalled_by_light:warning+=" · 照住它，但别久留"
+		elif pressure>.22:warning+=" · 退回卧室"
+		elif charge<.28:warning+=" · 关灯回充"
+	report.text="点击游戏继续，Esc 返回电脑。" if focus_paused else history_text+warning
 	var selected:=pick_target()
-	var task:="E  读取记录" if selected>=0 and selected<CLUES.size() else ("E  结束校验" if selected==CLUES.size() else "对准编号后按 E")
+	var task:="对准目标后按 E"
+	if selected>=0:task="E  合上应急开关" if selected==CLUES.size()+1 else ("E  结束校验" if selected==CLUES.size() else "E  读取记录")
 	controls.text="WASD 行走   ·   鼠标 环顾   ·   "+task+"   ·   F 手电   ·   Esc 退出"
 
 func interact() -> void:
@@ -345,13 +592,22 @@ func interact() -> void:
 		close()
 		room.hud.tell("夜间校验已结束。屋里还是原来的样子。")
 		return
+	elif idx==CLUES.size()+1:
+		restored=true
+		breaker_handle.position.y=PANEL.y+.023
+		breaker_handle.rotation.z=-.30
+		threat_delay=2.35
+		pressure=maxf(0.,pressure-.24)
+		play_click(PANEL,-12.)
+		history_text="应急灯亮了，不是所有房间都恢复了。趁它停住，去查看客厅。"
 	else:
 		found[idx]=true
-		targets[idx].hide()
 		history_text=str(CLUES[idx].note)
-		if found.size()==CLUES.size():
-			history_text+="  回到卧室电脑，按 E 结案。"
-			targets[-1].show()
+		if idx==0:history_text+="  去厨房岛台核对水声。"
+		if idx==1:
+			stage_break()
+			history_text="电断了。门边有应急开关。手电能挡住它，卧室内可以暂避。"
+		if idx==2:history_text+="  回卧室。别让它靠近。"
 	update_overlay()
 
 func _input(event:InputEvent) -> void:
@@ -369,7 +625,10 @@ func handle(event:InputEvent) -> void:
 		if focus_paused:return
 		match key:
 			KEY_E:interact()
-			KEY_F:lamp.visible=not lamp.visible
+			KEY_F:
+				if lamp.visible:lamp.hide()
+				elif charge>.10:lamp.show()
+				else:history_text="手电过热，关着等它恢复。"
 	elif event is InputEventMouseMotion and not focus_paused:
 		yaw-=event.relative.x*.0027
 		pitch=clampf(pitch-event.relative.y*.0027,-1.26,1.26)

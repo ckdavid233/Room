@@ -51,8 +51,11 @@ func configure() -> void:
 	if not room:return
 	var q:int=room.quality_in_use
 	port.use_taa=false
-	port.scaling_3d_mode=(Viewport.SCALING_3D_MODE_FSR2 if room.s.temporal else Viewport.SCALING_3D_MODE_FSR) if q>0 else Viewport.SCALING_3D_MODE_BILINEAR
-	port.use_taa=q==0 or not room.s.temporal
+	# Faster-Godot 4.6.4 FSR2 is stable with hybrid RT, but its history
+	# amplifies stochastic noise in full-path primary. Keep spatial scaling there.
+	var hybrid_temporal:bool=q==1 and room.s.temporal
+	port.scaling_3d_mode=(Viewport.SCALING_3D_MODE_FSR2 if hybrid_temporal else Viewport.SCALING_3D_MODE_FSR) if q>0 else Viewport.SCALING_3D_MODE_BILINEAR
+	port.use_taa=q==0 or (q in [2,3] and room.s.temporal) or (q==1 and not room.s.temporal)
 	port.fsr_sharpness=.28 if room.s.temporal else .44
 	viewport_scale=room.resolution_ceiling
 	if q==1:viewport_scale=minf(viewport_scale,.86)
@@ -149,13 +152,18 @@ func select_scale(dt:float,gpu_ms:float,fine:bool,ceiling:float) -> void:
 	over_budget_for=0.
 	under_budget_for=0.
 
+func reconstruction_label() -> String:
+	if port.scaling_3d_mode==Viewport.SCALING_3D_MODE_FSR2:return "FSR 2"
+	if room.quality_in_use==0:return "TAA"
+	return "TAA + FSR 1" if port.use_taa else "FSR 1"
+
 func draw(ui) -> void:
 	if not display:return
 	var p:=Vector2(ui.size.x-335,94)
 	ui.draw_rect(Rect2(p,Vector2(301,179)),Color("#12241eea"))
 	ui.line_text(p+Vector2(15,28),room.render_label(),15,ui.IVORY)
 	var size_px:=Vector2i(Vector2(room.get_window().size)*viewport_scale)
-	var aa:="FSR 2.2" if port.scaling_3d_mode==Viewport.SCALING_3D_MODE_FSR2 else ("FSR 1.0" if room.quality_in_use>0 else "TAA")
+	var aa:=reconstruction_label()
 	ui.line_text(p+Vector2(15,52),"%d × %d   /   %s"%[size_px.x,size_px.y,aa],14,ui.PALE,ui.mono)
 	ui.line_text(p+Vector2(15,76),"P50 %.1f ms   P95 %.1f ms"%[median,p95],14,ui.IVORY,ui.mono)
 	ui.line_text(p+Vector2(15,98),"主视口 GPU %.1f  CPU %.1f ms"%[gpu,cpu],13,ui.PALE,ui.mono)

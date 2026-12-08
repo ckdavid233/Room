@@ -88,8 +88,10 @@ func sample_day() -> void:
 	var rain:float=.62 if home.room.s.weather else 1.
 	var brightness:float=solar.value(solar.FILL)*rain
 	for l:Light3D in [portal,bath_portal,kitchen_portal]:
-		l.light_color=solar.shade(solar.PORTAL)
-		l.light_energy=brightness*(.61 if l==portal else .46)
+		# The direct sun retains the warm cast; these apertures represent cooler sky bounce.
+		var base:Color=solar.shade(solar.PORTAL)
+		l.light_color=base.lerp(Color("#e1eeff"),.30 if l==portal else .38)
+		l.light_energy=brightness*(.54 if l==portal else .45)
 func apply(key:String) -> void:
 	var fraction:float=level[key]/3.
 	var spec:Array=CIRCUITS[key]

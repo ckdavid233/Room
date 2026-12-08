@@ -2,9 +2,34 @@
 
 七号住宅是一套可以住下来的第一人称公寓。卧室的门通向客厅和开放厨房，推开客厅玻璃门就是阳台。夜里可以只留一盏地灯。第二天回到同一个存档，昨晚的灯光、桌上的东西、冲好的底片和写到一半的信都还在。
 
-从 [GitHub 发行页](https://github.com/ckdavid233/Room/releases/tag/v1.3.0) 下载 **Afterlight-1.3.0-Windows-x64.zip**，解压后双击 **Afterlight.exe**。游戏内置中文界面，可离线运行。首次进屋按 **F1** 打开住户手册，点平面图可以为物件标记方向。源码和单件模型在本仓库，完整场景和旧版卧室 Blender 文件与 Windows 包在同一个发行页。
+## 从 main 拉取并运行（Windows x64）
 
-本地工程的 Windows 构建位于 `Windows/Afterlight.exe`。低头能看到裤脚和鞋子，杯柄、门把、被角与镜面分别有贴住物件的手部动作。游戏设置显示实际输出和内部渲染尺寸，可以独立调整步态、镜面细节和重建方式。
+`main` 是最新**源码**，不会附上 `Afterlight.exe`。旧的 [v1.3.0 发行包](https://github.com/ckdavid233/Room/releases/tag/v1.3.0) 可以直接试玩，但没有下面的 1.5.x 改进。
+
+**准备：** Git、[Python 3.11+](https://www.python.org/downloads/windows/)、[PowerShell 7 (`pwsh`)](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)、可用的 `curl.exe`，以及支持 AVX2 等指令的 x64 CPU 和支持 Vulkan 1.2 的显卡驱动。光追显卡不是必需的，无法使用光追时会退回 Forward+ 光栅。[引擎要求与下载](https://github.com/vorvek/Faster-Godot/releases/tag/faster-godot-4.6.4)。首次取引擎和导出模板需要访问 GitHub。
+
+在 PowerShell 运行：
+
+```powershell
+git clone --branch main https://github.com/ckdavid233/Room.git
+cd Room
+python tools/get_engine.py
+pwsh -NoProfile -File tools/build.ps1
+.\Windows\Afterlight.exe
+```
+
+- 构建会导入原生资源、做无窗口启动检查，再生成 `Windows/Afterlight.exe`。不必装 Blender、Node.js 或 npm 依赖；Godot 场景及运行时所需资产已经在 Git 中。
+- **直接编辑运行：** 先完成 `python tools/get_engine.py`，打开 `%LOCALAPPDATA%\AfterlightTools\FasterGodot-4.6.4\Faster-Godot_v4.6.4_win64.exe`，在项目管理器导入 `native/project.godot`，导入完按 F5；也可执行 `& "$env:LOCALAPPDATA\AfterlightTools\FasterGodot-4.6.4\Faster-Godot_v4.6.4_win64.exe" --editor --path .\native`。不要用普通 Godot 替代来复现定制光追。
+- **下载报错：** 在上面的引擎发行页手动下载 `Faster-Godot_v4.6.4_win64.exe.zip` 和 `Faster-Godot_v4.6.4_export_templates.tpz` 到同一个引擎缓存目录，保持原文件名，再跑 `python tools/get_engine.py`。脚本会校验这两个压缩包并解包。缓存与项目分开；重复构建不重复下载已验证的文件。
+- **进游戏：** WASD 移动，鼠标看向物品，E 互动，F1 看全屋，F6 看当前步骤，Esc 暂停。不要只在卧室找内容：木移门通客厅和厨房，厨房旁是洗漱间，客厅玻璃门通阳台。
+
+## 1.5.2：走出卧室、夜间断电
+
+- **全屋怎么玩。** 从卧室穿过木移门，左侧去厨房和浴室，客厅玻璃门通阳台。F1 默认打开全屋图，可以点第 21 个位置标记卧室木移门；切换按钮仍可查看卧室详图。
+- **给阳台香草浇水。** 木移门外的矮架上有一只小壶。E 拿壶，在厨房对准水槽按 F 接水；持壶时仍可按 E 推开阳台玻璃门。对准阳台左侧香草盆按 F 浇水，土变深后带回木架归位。照料和壶里余水随存档保留。
+- **夜间校验。** 卧室电脑前按 E，Y 打开说明，Enter 自愿进入。这里的灯会真的断掉，影子会靠近；手电照住它只能争取时间，过热就先关灯。掉回卧室可以从检查点继续，Esc 随时退出。夜间状态与日常存档隔离。
+- **实际材质和手写。** 羊毛毯去掉油亮高光，釉砖和拉丝金属使用不同的表面细节，窗光和室内灯光冷暖分开。F1、F6、F7 牛皮纸使用随游戏附带的中文手写毛笔字。
+- 开发验收：`-Suite look` 同机位检查客厅与厨房，`-Suite herb` 验证跨房间照料，`-Suite life` 覆盖生活交互与夜间校验。当前扩充的是可走通的原户型，不是另建一套大型地图。
 
 ## 本机 1.5 版：在屋里慢慢待一会儿
 
@@ -65,7 +90,7 @@ WASD 行走，鼠标环顾，Shift 快走，C 降低视点。E 操作准星所�
 
 **拍一张能在 Blender 里重新曝光的照片。** 相机滚轮调 16–95 mm 焦距，Tab 改 f/2–f/22 光圈，方括号以 ⅓ 档调曝光补偿，M 锁焦，Shift 加滚轮手动对焦，B 换感色。即时摄影时按 T 接上数字后背，再按 F。JPEG 保存取景效果和 Exif，同时在相册的 `linear` 子目录写出线性 RGB、每通道 32 位浮点的 OpenEXR。J 打开原片，按 R 进入曝光台，可调 ±8 EV、切换显示曲线和高光斑马线。EXR 可在 Blender 的图像编辑器或合成器中继续使用。胶片模式里 L 可以切回即时摄影。[OpenEXR 文件布局](https://openexr.com/en/latest/OpenEXRFileLayout.html)
 
-**光照与性能。** Windows 版使用 Faster-Godot 的 Vulkan Forward+ 渲染器和 Jolt 物理。默认的精致实时光追档在移动和静止时都追踪四次反弹，每像素两次采样。深度、运动矢量和前后帧亮度共同控制时域降噪，FSR 2 与动态内部分辨率控制帧时间。设置里还提供混合光追档、静止参考路径档和光栅档。F3 可看实际渲染尺寸、CPU / GPU 耗时及帧时间中位数和 P95。照片使用独立采样视口。[引擎源码](https://github.com/vorvek/Faster-Godot)
+**光照与性能。** Windows 版使用 Faster-Godot 的 Vulkan Forward+ 渲染器和 Jolt 物理。精致档使用实时完整路径模式和时域清理，静止时更多利用深度匹配的历史帧；混合光追可使用 FSR 2，精致档避开会放大路径采样噪声的 FSR 2，改用 TAA 和空间重建。动态内部分辨率随实际 GPU 帧时间调节。设置里还提供混合光追档、静止参考路径档和光栅档。F3 可看实际渲染尺寸、CPU / GPU 耗时及帧时间中位数和 P95。照片使用独立采样视口。[引擎源码](https://github.com/vorvek/Faster-Godot)
 
 ## 在 Blender 打开整套住宅
 

@@ -70,6 +70,11 @@ func run(game) -> void:
 		get_tree().quit(0 if failed.is_empty() else 1)
 		return
 	var args:=OS.get_cmdline_user_args()
+	if args.has("--herb-check"):
+		await preload("res://home/herb_care_checks.gd").new().run(self,room)
+		print("QA RESULT ", "PASS" if failed.is_empty() else failed)
+		get_tree().quit(0 if failed.is_empty() else 1)
+		return
 	if args.has("--fridge-check") or args.has("--fridge-reload-check") or args.has("--fridge-shelf-check"):
 		var fridge=preload("res://home/fridge_storage_checks.gd").new()
 		if args.has("--fridge-reload-check"):await fridge.verify_reload(self,room)

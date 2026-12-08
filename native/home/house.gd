@@ -42,6 +42,7 @@ var pan_anim:Tween
 var last_portal_minute:=-1
 var steam:MeshInstance3D
 var cold_storage=preload("res://home/fridge_storage.gd").new()
+var herbs=preload("res://home/herb_care.gd").new()
 func setup(game,prepared:PackedScene) -> void:
 	room=game
 	d=room.s.home
@@ -82,6 +83,8 @@ func setup(game,prepared:PackedScene) -> void:
 	make_shower()
 	add_child(washroom_life)
 	washroom_life.setup(self)
+	add_child(herbs)
+	herbs.setup(self)
 	refresh_appliances()
 func item(key:String) -> MeshInstance3D:return nodes[key]
 func block(p:Vector3,size_:Vector3,key:="") -> StaticBody3D:
@@ -281,6 +284,7 @@ func prompt(action:String) -> String:
 	if key=="cold_milk":return cold_storage.prompt()
 	if key in BREAKFAST_KEYS:return kitchen.prompt(key)
 	if key in washroom_life.KEYS:return washroom_life.prompt(key)
+	if key in ["herb_can","herb_pot"]:return herbs.prompt(key)
 	match key:
 		"oven":return "E   "+("合上烤箱门" if d.oven else "拉开烤箱门")
 		"door","bathdoor":return "E   "+("合上" if d[key] else "推开")+("卧室移门" if key=="door" else "浴室移门")
@@ -309,6 +313,9 @@ func use(action:String,alternate:=false) -> void:
 		return
 	if key in washroom_life.KEYS:
 		washroom_life.use(key)
+		return
+	if key in ["herb_can","herb_pot"]:
+		herbs.use(key)
 		return
 	if key in HINGES:
 		var leaf:Node3D=leaves[key].model
@@ -405,6 +412,7 @@ func _process(dt:float) -> void:
 		lighting.sample_day()
 	if room.mode in ["menu","settings","guide","journal"] or room.in_transition:return
 	household.new_day()
+	herbs.maintain_day()
 	household.coffee.tick(dt)
 	household.oven.tick(dt)
 	kitchen.tick(dt)

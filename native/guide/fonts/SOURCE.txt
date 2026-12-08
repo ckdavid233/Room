@@ -1,0 +1,4 @@
+Ma Shan Zheng Regular — 马善政手写毛笔字 family (names and glyphs unmodified).
+Source: https://github.com/google/fonts/tree/1179807583d55291a13604e30b6affd988d08bb4/ofl/mashanzheng
+SHA-256: 6d2546bb189c732a8ca29af9e22457b152387d158aa459e4ac2ce1e51788b7fb
+See OFL.txt for copyright and SIL Open Font License 1.1.

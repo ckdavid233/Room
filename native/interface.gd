@@ -11,8 +11,11 @@ var serif:=SystemFont.new()
 var mono:=SystemFont.new()
 const Kraft=preload("res://guide/kraft.gd")
 var kraft=Kraft.new()
-var paper_title:=SystemFont.new()
-var paper_body:=SystemFont.new()
+const PAPER_HAND_PATH="res://guide/fonts/MaShanZheng-Regular.ttf"
+var paper_fallback:=SystemFont.new()
+var paper_title:Font=paper_fallback
+var paper_body:Font=paper_fallback
+var ink_keys:=RegEx.new()
 var buttons:Array=[]
 var fade_top:GradientTexture2D
 var fade_bottom:GradientTexture2D
@@ -36,8 +39,14 @@ func _ready() -> void:
 	sans.font_names=PackedStringArray(["Microsoft YaHei UI","Segoe UI","Arial"])
 	serif.font_names=PackedStringArray(["Georgia","SimSun","Microsoft YaHei"])
 	mono.font_names=PackedStringArray(["Consolas","Microsoft YaHei UI"])
-	paper_title.font_names=PackedStringArray(["KaiTi","SimSun","Microsoft YaHei UI","Segoe UI"])
-	paper_body.font_names=PackedStringArray(["SimSun","Microsoft YaHei UI","Segoe UI"])
+	paper_fallback.font_names=PackedStringArray(["KaiTi","Microsoft YaHei UI","Segoe UI"])
+	if ResourceLoader.exists(PAPER_HAND_PATH):
+		var handwritten:=load(PAPER_HAND_PATH) as FontFile
+		if handwritten:
+			handwritten.fallbacks=[paper_fallback]
+			paper_title=handwritten
+			paper_body=handwritten
+	ink_keys.compile("(?<![A-Za-z0-9])(?:Backspace|Enter|Shift|Space|Ctrl|Tab|Esc|F[1-9][0-9]?|WASD|[A-Z])(?![A-Za-z0-9])")
 	kraft.prepare()
 	fade_top=gradient(Color(0.035,.05,.039,.63), Color(0,0,0,0))
 	fade_bottom=gradient(Color(0,0,0,0), Color(.025,.035,.028,.90))
@@ -54,6 +63,53 @@ func gradient(a:Color,b:Color) -> GradientTexture2D:
 
 func line_text(at:Vector2, value:String, font_size:int, color:=IVORY, font:Font=null, width:float=-1, align:=HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	draw_string(font if font else sans,at,value,align,width,font_size,color)
+
+## Chinese remains brush lettering; functional key names keep a distinct, clear Latin face.
+func ink_spans(value:String,face:Font) -> Array:
+	var spans:Array=[]
+	var offset:=0
+	for found in ink_keys.search_all(value):
+		var start:=found.get_start()
+		if start>offset:spans.append([value.substr(offset,start-offset),face])
+		spans.append([found.get_string(),mono])
+		offset=found.get_end()
+	if offset<value.length():spans.append([value.substr(offset),face])
+	return spans
+
+func ink_width(value:String,font_size:int,face:Font) -> float:
+	var w:=0.
+	for span:Array in ink_spans(value,face):
+		w+=span[1].get_string_size(span[0],HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+	return w
+
+func ink_line(at:Vector2,value:String,font_size:int,color:Color,face:Font,width:float=-1.,align:=HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	var spans:=ink_spans(value,face)
+	if spans.is_empty():return
+	var x:=at.x
+	if width>=0. and align!=HORIZONTAL_ALIGNMENT_LEFT:
+		x+=maxf(0.,width-ink_width(value,font_size,face))*(.5 if align==HORIZONTAL_ALIGNMENT_CENTER else 1.)
+	for span:Array in spans:
+		draw_string(span[1],Vector2(x,at.y),span[0],HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,color)
+		x+=span[1].get_string_size(span[0],HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+
+## Add a stable, very small baseline and angle change to a few real handwritten glyphs.
+## Instruction paragraphs and shortcut keys stay on an even baseline for readability.
+func paper_heading(at:Vector2,value:String,font_size:int,color:=Kraft.INK) -> void:
+	var x:=0.
+	for i in value.length():
+		var ch:=value.substr(i,1)
+		var code:=value.unicode_at(i)
+		var span:=paper_title.get_string_size(ch,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+		if code>=0x3400 and code<=0x9fff:
+			var shift:=float(posmod(code*7+i*5,7)-3)*.24
+			var angle:=deg_to_rad(float(posmod(code+i*3,9)-4)*.42)
+			draw_set_transform(at+Vector2(x+span*.5,shift),angle)
+			draw_string(paper_title,Vector2(-span*.5,0),ch,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,color)
+		else:
+			draw_set_transform(at+Vector2(x,0))
+			draw_string(paper_title,Vector2.ZERO,ch,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,color)
+		x+=span
+	draw_set_transform(Vector2.ZERO)
 
 func button(id:String, rect:Rect2, title:String, primary:=false) -> void:
 	var hover:=rect.has_point(hover_pos)
@@ -261,13 +317,13 @@ func guide_wrapped(value:String,max_width:float,font_size:int,split_actions:=tru
 func paper_sign(slot:String,value:String,y:float,font_size:int) -> void:
 	var max_width:=minf(size.x-44.,700.)
 	if max_width<120.:return
-	var width:=clampf(paper_body.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x+46.,104.,max_width)
+	var width:=clampf(ink_width(value,font_size,paper_body)+46.,104.,max_width)
 	var lines:=guide_wrapped(value,width-42.,font_size,false)
 	var height:=18.+float(lines.size())*22.
 	var rect:=Rect2(floorf((size.x-width)*.5),y,width,height)
 	kraft.piece(self,slot,rect,2 if slot=="action" else 3)
 	for i in lines.size():
-		line_text(rect.position+Vector2(0,24.+float(i)*22.),lines[i],font_size,Kraft.INK,paper_body,width,HORIZONTAL_ALIGNMENT_CENTER)
+		ink_line(rect.position+Vector2(0,24.+float(i)*22.),lines[i],font_size,Kraft.INK,paper_body,width,HORIZONTAL_ALIGNMENT_CENTER)
 
 func interaction_guide() -> void:
 	if size.x<540:return
@@ -278,7 +334,7 @@ func interaction_guide() -> void:
 	if not interaction_guide_open:
 		var tab:=Rect2(right-145.,y,145.,34.)
 		kraft.piece(self,"guide_tab",tab,0)
-		line_text(tab.position+Vector2(0,23),full_label,15,Kraft.INK,paper_title,tab.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+		ink_line(tab.position+Vector2(0,23),full_label,15,Kraft.INK,paper_title,tab.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 		return
 	var info:=PackedStringArray()
 	if room.mode=="mirror":
@@ -291,19 +347,19 @@ func interaction_guide() -> void:
 	if info.is_empty():
 		var tab:=Rect2(right-198.,y,198.,34.)
 		kraft.piece(self,"guide_tab",tab,0)
-		line_text(tab.position+Vector2(16,23),"操作指南   ·   F6 收起",15,Kraft.INK,paper_title)
+		ink_line(tab.position+Vector2(16,23),"操作指南   ·   F6 收起",15,Kraft.INK,paper_title)
 		return
 	var body:=PackedStringArray()
 	for ix in range(1,info.size()):
-		body.append_array(guide_wrapped(info[ix],width-32.,16))
+		body.append_array(guide_wrapped(info[ix],width-32.,17))
 	var height:=54.+float(body.size())*23.
 	var p:=Vector2(right-width,y)
 	kraft.piece(self,"guide_sheet",Rect2(p,Vector2(width,height)),0)
-	line_text(p+Vector2(18,28),info[0],20,Kraft.INK,paper_title,width-123.)
-	line_text(p+Vector2(width-108.,26),"F6 收起",15,Kraft.MUTED,paper_body,87.,HORIZONTAL_ALIGNMENT_RIGHT)
+	paper_heading(p+Vector2(18,28),info[0],22)
+	ink_line(p+Vector2(width-108.,26),"F6 收起",15,Kraft.MUTED,paper_body,87.,HORIZONTAL_ALIGNMENT_RIGHT)
 	kraft.rule(self,p+Vector2(18,38),width-39.)
 	for i in body.size():
-		line_text(p+Vector2(16,59.+23.*float(i)),body[i],16,Kraft.INK,paper_body)
+		ink_line(p+Vector2(16,59.+23.*float(i)),body[i],17,Kraft.INK,paper_body)
 
 
 
@@ -338,14 +394,14 @@ func ritual_hud() -> void:
 	if not ritual_open:
 		var card:=Rect2(p,Vector2(258,60 if fresh else 35))
 		kraft.piece(self,"ritual_tab",card,1)
-		line_text(p+Vector2(16,23),"居家手记   %d/3  ·  F7 展开"%count,16,Kraft.INK,paper_title)
+		ink_line(p+Vector2(16,23),"居家手记   %d/3  ·  F7 展开"%count,16,Kraft.INK,paper_title)
 		if fresh:line_text(p+Vector2(16,46),ritual_notice,15,Kraft.MUTED,paper_body)
 		return
 	var w:=minf(308.,size.x*.43)
 	var h:=197. if active else 214.
 	kraft.piece(self,"ritual_leaf",Rect2(p,Vector2(w,h)),1)
-	line_text(p+Vector2(17,28),"居家手记  %d/3"%count,20,Kraft.INK,paper_title)
-	line_text(p+Vector2(w-91.,26),"F7 收起",15,Kraft.MUTED,paper_body,72.,HORIZONTAL_ALIGNMENT_RIGHT)
+	paper_heading(p+Vector2(17,28),"居家手记  %d/3"%count,22)
+	ink_line(p+Vector2(w-91.,26),"F7 收起",15,Kraft.MUTED,paper_body,72.,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in Ritual.ORDER.size():
 		var start:=p+Vector2(17.+float(i)*(w-30.)/3.,40)
 		var width:=(w-47.)/3.
@@ -360,16 +416,16 @@ func ritual_hud() -> void:
 		if finished:
 			draw_polyline(PackedVector2Array([mark+Vector2(-4,0),mark+Vector2(-.5,3.2),mark+Vector2(5.5,-4.6)]),Kraft.PENCIL,1.8,true)
 		else:draw_circle(mark,3.1,Kraft.MUTED,false,1.1,true)
-		line_text(p+Vector2(32,y),str(done[key]) if finished else str(Ritual.TITLES[key]),16,Kraft.INK,paper_body)
+		line_text(p+Vector2(32,y),str(done[key]) if finished else str(Ritual.TITLES[key]),17,Kraft.INK,paper_body)
 	line_text(p+Vector2(14,150),ritual_notice if fresh else ("顺序不限，进度自动保存。" if active else ("这页已保存。" if count==3 else "自愿记录，随时都可以开始。")),14,Kraft.MUTED,paper_body)
 	if active:
 		var hint:="完成后会自动写进这页。"
 		if not done.has("meal"):hint="煎蛋不熟悉？对准冰箱看右上角。"
 		elif not done.has("drink"):hint="窗边泡茶，或在厨房手冲。"
 		elif not done.has("wash"):hint="端盘到水槽，按 F 放好再冲洗。"
-		line_text(p+Vector2(16,175),hint,14,Kraft.MUTED,paper_body)
+		ink_line(p+Vector2(16,175),hint,14,Kraft.MUTED,paper_body)
 	else:
-		line_text(p+Vector2(16,178),"N  写下一页" if count==3 else "N  开始记录",16,Kraft.INK,paper_title)
+		ink_line(p+Vector2(16,178),"N  写下一页" if count==3 else "N  开始记录",16,Kraft.INK,paper_title)
 		if int(page.last.day)>0:line_text(p+Vector2(16,197),"最近完成：第 %d 天"%int(page.last.day),14,Kraft.MUTED,paper_body)
 
 
@@ -413,7 +469,7 @@ func settings() -> void:
 	var screen:Vector2i=room.get_window().size
 	var internal:Vector2i=Vector2i(Vector2(screen)*room.get_viewport().scaling_3d_scale)
 	line_text(p+Vector2(35,260),"%s   ·   %d × %d 输出   /   %d × %d 内部"%[room.render_label(),screen.x,screen.y,internal.x,internal.y],14,PALE,mono)
-	button("upscaler",Rect2(p+Vector2(35,278),Vector2(209,39)),"重建  ·  "+("FSR 2 时域" if room.s.temporal else "FSR 1 空域"))
+	button("upscaler",Rect2(p+Vector2(35,278),Vector2(209,39)),"重建  ·  "+room.budget.reconstruction_label())
 	button("mirror_detail",Rect2(p+Vector2(253,278),Vector2(184,39)),"镜面  ·  "+["省资源","自适应","高细节"][room.s.mirror_detail])
 	button("fullscreen",Rect2(p+Vector2(446,278),Vector2(137,39)),"切换全屏")
 	draw_line(p+Vector2(35,338),p+Vector2(714,338),Color(1,1,1,.15))

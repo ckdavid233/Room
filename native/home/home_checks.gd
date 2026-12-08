@@ -194,10 +194,17 @@ func run(tester,g) -> void:
 func compare(tester,g) -> void:
 	t=tester;room=g;home=g.home
 	room.start_play();room.quiet_walk=true
+	var mats:Dictionary=home.finishes.materials
+	t.check(mats.Kilim.roughness>.95 and mats.Kilim.specular_mode==BaseMaterial3D.SPECULAR_DISABLED,"woven rug does not behave like gloss varnish")
+	t.check(mats.Brushed.normal_enabled and mats.Brushed.anisotropy_enabled,"brushed sink and hood use directional highlights")
+	t.check(mats.Glaze0.normal_enabled and mats.Glaze4.roughness>mats.Glaze0.roughness,"kitchen glaze has both microrelief and varied roughness")
+	t.check(mats.Ceiling.normal_enabled and mats.Oak.ao_on_uv2,"ceiling relief and floor contact shadows survive scene import")
 	room.clockwork.set_minute(890);room.apply_hour();room.clockwork.set_process(false)
 	room.canopy.set_process(false);home.lighting.sample_day()
 	for q:int in [0,3,2]:
 		room.s.quality=q;room.configure_quality()
+		if q==3 and room.quality_in_use==3:
+			t.check(room.get_viewport().scaling_3d_mode!=Viewport.SCALING_3D_MODE_FSR2,"fine path tracing never uses the noisy FSR2 pairing")
 		await scene(Vector3(8.32,.01,-1.02),Vector3(4.65,1.16,1.59),"look-living-%d"%q)
 		await scene(Vector3(7.78,.01,-1.85),Vector3(5.82,1.17,-4.60),"look-kitchen-%d"%q)
 		print("QA LOOK ",q," rtmode=",room.env.get("rtgi_mode")," GPU=",room.budget.gpu)

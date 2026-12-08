@@ -223,6 +223,9 @@ func follow(camera:Camera3D,delta:float) -> void:
 		var reach:=distance
 		var mug:bool=held.get_meta("mug_handle",false)
 		var view_offset:=Vector3.ZERO
+		if held.has_meta("carry_view_offset"):
+			var slip:Vector2=held.get_meta("carry_view_offset")
+			view_offset=camera.global_basis.x*slip.x+Vector3.UP*slip.y
 		if mug:
 			# Keep the mug below the crosshair and its handle on the right;
 			# use world up so a glance down does not tip the cup.

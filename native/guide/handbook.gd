@@ -6,6 +6,7 @@ const PAPER:=Color("#e2bd83")
 const PAPER_TINT:=Color("#f0c79a")
 const PLAN_PAPER:=Color("#ead2a9")
 const COFFEE_PAGE:=16
+const BEDROOM_DOOR_PAGE:=20
 const GRINDER:=preload("res://home/hand_grinder.gd")
 # Deliberately uneven pulp edge, kept clear of the controls and map hit areas.
 const CUT:=[Vector2(.001,.022),Vector2(.042,.008),Vector2(.18,.012),Vector2(.302,.004),Vector2(.433,.011),Vector2(.573,.005),Vector2(.746,.012),Vector2(.878,.006),Vector2(.982,.016),Vector2(.994,.045),Vector2(.992,.257),Vector2(.997,.429),Vector2(.991,.689),Vector2(.996,.947),Vector2(.981,.984),Vector2(.86,.991),Vector2(.699,.984),Vector2(.556,.995),Vector2(.438,.988),Vector2(.274,.995),Vector2(.133,.987),Vector2(.014,.991),Vector2(.004,.936),Vector2(.009,.769),Vector2(.002,.574),Vector2(.007,.306)]
@@ -35,10 +36,11 @@ const BOOK:=[
 	,["烤一枚秋梨","THE ENAMEL OVEN","将岛台木碗里的梨带到烤箱前。炉门打开时会散热，定时器响后仍有余温。",Vector3(7.44,.64,-4.88),["E 先拉开炉门，再去碗里 E 拿梨","对准烤盘 F 放下，关门，E 温控，R 定时","拉开门，蹲下 E 取梨，R 品尝"]]
 	,["雨中的阳台","THE LOGGIA","推开客厅的玻璃门，可以走到木格栅下。雨天滑动玻璃上会留下水珠。",Vector3(6.31,1.14,3.16),["E 开关阳台门，WASD 自由出入","下雨时木地板变湿，开门能听清雨声","端着早餐盘到小桌旁按 T 坐下，R 享用"]]
 	,["住户簿","CIRCUIT MEMORIES","书桌电脑可保存两种布光。记录早餐、咖啡和烤梨的时间与口味。",Vector3(1.77,1.15,-2.47),["电脑桌面按 H，1～5 开关，R 调亮度","A / B 分别记下本刻灯光，Q / W 调出","离座后 F4 点测光，Shift+F4 定参照，1/2 对照"]]
+	,["卧室木移门","THE SLIDING DOOR","卧室右侧的木门通向客厅，不是出户门。穿过它就能去厨房、浴室和阳台。",Vector3(3.25,1.03,-1.145),["门合着时，对准把手按 E 拉开","已经打开就直接穿过门洞，进入客厅","去厨房或浴室可再用全屋图标记地点"]]
 ]
 var room
-var whole:=false
-var selected:=0
+var whole:=true
+var selected:=BEDROOM_DOOR_PAGE
 var marked:=-1
 var from_mode:="play"
 var regions:Array=[]
@@ -53,7 +55,7 @@ func setup(game) -> void:
 func open() -> void:
 	if room.mode not in ["menu","play","journal"]:return
 	from_mode=room.mode
-	whole=room.player.position.x>3.20 or room.player.position.z< -2.8 or selected>=13
+	# Preserve the reader's last map choice; first open starts at the shared doorway.
 	room.set_mode("guide")
 	show()
 	queue_redraw()
@@ -114,10 +116,10 @@ func nav(hud) -> void:
 	hud.draw_arc(at,8,0,TAU,22,Color("#f3d9a8"),1.35,true)
 	hud.draw_circle(at,2,Color("#f3d9a8"))
 	var label: String="%s  ·  %.1f m"%[location_name(marked),distance]
-	var w:float=hud.sans.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+30
+	var w:float=hud.paper_body.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+30
 	var badge:=Rect2(at+Vector2(-w*.5,15),Vector2(w,29))
 	draw_paper(hud,badge,true)
-	hud.line_text(badge.position+Vector2(0,20),label,15,INK,hud.sans,w,HORIZONTAL_ALIGNMENT_CENTER)
+	hud.line_text(badge.position+Vector2(0,20),label,15,INK,hud.paper_body,w,HORIZONTAL_ALIGNMENT_CENTER)
 
 func factor() -> float:return minf(1.2,minf((size.x-32.)/PAGE.x,(size.y-28.)/PAGE.y))
 func origin() -> Vector2:return (size-PAGE*factor())*.5
@@ -127,7 +129,20 @@ func plan_rect(x:float,z:float,w:float,d:float,color:Color) -> void:
 	draw_rect(r,color)
 	draw_rect(r,INK,false,1.15,true)
 func label(at:Vector2,s:String,fs:int=16,c:Color=INK,face:Font=null) -> void:
-	draw_string(face if face else room.hud.sans,at,s,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,c)
+	if face:
+		draw_string(face,at,s,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,c)
+		return
+	paragraph(at,s,fs,-1.,1,c)
+
+func paragraph(at:Vector2,value:String,fs:int,w:float,max_lines:int,c:Color=INK) -> void:
+	var shaped:=TextParagraph.new()
+	shaped.width=w
+	shaped.max_lines_visible=max_lines
+	shaped.break_flags=TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE
+	for span:Array in room.hud.ink_spans(value,room.hud.paper_body):
+		shaped.add_string(span[0],span[1],fs)
+	if shaped.get_line_count()>0:
+		shaped.draw(get_canvas_item(),at-Vector2(0,shaped.get_line_ascent(0)),c)
 func line(a:Vector2,b:Vector2,c:Color=LINES,w:=1.) -> void:draw_line(a,b,c,w,true)
 
 func plan() -> void:
@@ -203,7 +218,7 @@ func house_plan() -> void:
 	label(house_xy(6.00,4.27),"阳台",15)
 	label(house_xy(7.17,-3.2),"厨房",17)
 	label(house_xy(.79,-3.78),"浴室",15)
-	for i in [13,14,15,16,17,18,19]:
+	for i in [13,14,15,16,17,18,19,BEDROOM_DOOR_PAGE]:
 		var point:Vector3=BOOK[i][3]
 		var pt:=house_xy(point.x,point.z)
 		if i==17:pt+=Vector2(0,18)
@@ -225,6 +240,7 @@ func status() -> String:
 			return "现磨粉 %d 份  ·  已品尝 %d 杯"%[int(grinder.get("servings",0)),int(room.home.d.coffee.cups)]
 		17:return "烤箱 %d°C · 已享用 %d 枚烤梨"%[roundi(room.home.d.oven_state.temp),room.home.d.oven_state.baked]
 		18:return "阳台门已打开" if room.home.d.balcony else "阳台门已合上"
+		BEDROOM_DOOR_PAGE:return "木移门已打开，可以穿过" if room.home.d.door else "木移门合着，靠近对准把手按 E"
 		19:return "住户簿已有 %d 条生活记录"%room.home.d.house_log.size()
 		15:return "花洒正在出水" if room.home.d.shower else "花洒已关闭"
 		0:return "已寄出 %d / 3 封回信"%room.post.d.sent.size()
@@ -251,7 +267,7 @@ func _draw() -> void:
 	line(Vector2(551,132),Vector2(555,602),Color("#8c5e393f"),2.)
 	line(Vector2(45,102),Vector2(1023,100),LINES,1.1)
 	label(Vector2(47,42),"七号住宅  /  住户留存",14,TEAL,room.hud.mono)
-	label(Vector2(46,80),"七号房 · 住户手册",34,INK,room.hud.serif)
+	label(Vector2(46,80),"七号房 · 住户手册",35,INK,room.hud.paper_title)
 	label(Vector2(884,64),"F1  合上手册",16)
 	regions=[[Rect2(858,26,177,62),-2]]
 	if whole:house_plan()
@@ -265,22 +281,22 @@ func _draw() -> void:
 	line(Vector2(558,144),Vector2(556,600),Color("#f6dcac8c"))
 	var ch:Array=BOOK[selected]
 	label(Vector2(594,152),"%02d  /  %s"%[selected+1,ch[1]],15,TEAL,room.hud.mono)
-	label(Vector2(594,208),ch[0],37,INK,room.hud.serif)
-	draw_multiline_string(room.hud.sans,Vector2(595,259),ch[2],HORIZONTAL_ALIGNMENT_LEFT,406,18,-1,INK,TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE)
+	label(Vector2(594,208),ch[0],39,INK,room.hud.paper_title)
+	paragraph(Vector2(595,259),ch[2],18,406.,-1)
 	line(Vector2(594,325),Vector2(1019,325))
 	for j in 3:
 		draw_circle(Vector2(599,359+j*42),2.3,RED)
-		draw_multiline_string(room.hud.sans,Vector2(611,363+j*42),ch[4][j],HORIZONTAL_ALIGNMENT_LEFT,407,15,2,INK,TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE)
+		paragraph(Vector2(611,363+j*42),ch[4][j],16,407.,2)
 	label(Vector2(594,508),status(),16,TEAL)
 	var pin_rect:=Rect2(592,541,193,46)
 	draw_paper(self,pin_rect,true)
 	line(pin_rect.position+Vector2(18,37),pin_rect.end-Vector2(18,9),RED,.9)
-	draw_string(room.hud.sans,pin_rect.position+Vector2(0,29),"收起地点标记" if marked==selected else "在房间内标记",HORIZONTAL_ALIGNMENT_CENTER,pin_rect.size.x,16,INK)
+	draw_string(room.hud.paper_body,pin_rect.position+Vector2(0,29),"收起地点标记" if marked==selected else "在房间内标记",HORIZONTAL_ALIGNMENT_CENTER,pin_rect.size.x,16,INK)
 	regions.append([pin_rect,-3])
 	for j in 2:
 		var r:=Rect2(809+j*101,541,93,46)
 		line(r.position+Vector2(13,37),r.end-Vector2(13,9),LINES)
-		draw_string(room.hud.sans,r.position+Vector2(0,29),"上一页" if j==0 else "下一页",HORIZONTAL_ALIGNMENT_CENTER,93,15,INK)
+		draw_string(room.hud.paper_body,r.position+Vector2(0,29),"上一页" if j==0 else "下一页",HORIZONTAL_ALIGNMENT_CENTER,93,15,INK)
 		regions.append([r,-4-j])
 	line(Vector2(42,614),Vector2(1025,611),LINES)
 	label(Vector2(46,638),"栖间   /   住户留存本",13,LIGHT)

@@ -21,6 +21,11 @@ func click(room,at:Vector2) -> void:
 func run(t,room) -> void:
 	room.start_play()
 	room.quiet_walk=false
+	var ink:Font=room.hud.paper_body
+	t.check(ink is FontFile and ink.resource_path.ends_with("MaShanZheng-Regular.ttf"),"paper body uses the bundled handwritten font, not the system fallback")
+	t.check(ink.has_char(0x624b) and ink.has_char(0x6809) and ink.has_char(0x95e8),"handwritten asset supports representative Chinese glyphs")
+	var title_width:=ink.get_string_size("居家手记  0/3",HORIZONTAL_ALIGNMENT_LEFT,-1,22).x
+	t.check(title_width<=149.,"handwritten heading fits beside the close key on a narrow paper card")
 	room.clockwork.data.speed=0
 	room.clockwork.set_minute(946)
 	room.apply_hour()
@@ -43,16 +48,32 @@ func run(t,room) -> void:
 	room.apply_hour()
 	await t.settle(8)
 	await t.shot("paper-night-guide-and-journal")
+	await t.face(Vector3(.62,.012,-.49),Vector3(3.25,1.03,-1.145))
 	await key(t,KEY_F1)
-	t.check(room.mode=="guide" and room.guide.visible and room.guide.whole,"paper handbook opens on the whole-home map")
+	t.check(room.mode=="guide" and room.guide.visible and room.guide.whole,"paper handbook opens the whole-home map even from the bedroom")
+	t.check(room.guide.selected==room.guide.BEDROOM_DOOR_PAGE and room.guide.location_name(room.guide.selected)=="卧室木移门","first selected marker is the named bedroom sliding door")
 	if room.mode!="guide":return
 	await t.settle(8)
+	var door_pin:=false
+	var details_toggle:=Rect2()
+	for region:Array in room.guide.regions:
+		if int(region[1])==room.guide.BEDROOM_DOOR_PAGE:door_pin=true
+		if int(region[1])==-6:details_toggle=region[0]
+	t.check(door_pin,"door pin was actually drawn on the whole-home map")
+	await t.shot("paper-handbook-full-doorway")
+	if details_toggle.size.x>0.:
+		click(room,room.guide.origin()+details_toggle.get_center()*room.guide.factor())
+		await t.settle(3)
+		t.check(not room.guide.whole,"bedroom details remain selectable")
+		click(room,room.guide.origin()+details_toggle.get_center()*room.guide.factor())
+		await t.settle(3)
+		t.check(room.guide.whole,"whole-home map can be restored")
 	var grinder_index:=-1
 	for i in room.guide.BOOK.size():
 		if "磨豆" in str(room.guide.BOOK[i][0]):
 			grinder_index=i
 			break
-	t.check(grinder_index>=0,"handbook includes the grinder")
+	t.check(grinder_index==16,"handbook retains the grinder at point 17")
 	if grinder_index<0:return
 	var region_found:=false
 	for region:Array in room.guide.regions:
