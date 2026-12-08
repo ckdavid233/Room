@@ -122,15 +122,7 @@ func setup(model:Node3D,meta:Dictionary) -> void:
 	linen.detail_uv_layer=BaseMaterial3D.DETAIL_UV_2
 	linen.detail_albedo=preload("res://atmosphere/linen-tailoring.png")
 	part("linen").hide()
-	var quilt:=base(Color.WHITE,.95)
-	quilt.albedo_texture=preload("res://bedding/estuary-indigo.jpg")
-	quilt.normal_enabled=true
-	quilt.normal_texture=preload("res://bedding/estuary-normal.jpg")
-	quilt.normal_scale=.84
-	quilt.roughness_texture=preload("res://bedding/estuary-rough.jpg")
-	quilt.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
-	quilt.cull_mode=BaseMaterial3D.CULL_DISABLED
-	if part("水洗亚麻羽绒被"):part("水洗亚麻羽绒被").material_override=quilt
+	if part("水洗亚麻羽绒被"):part("水洗亚麻羽绒被").material_override=preload("res://bedding/duvet_material.tres")
 	for side in [-1,1]:drapery(side)
 	for label in ["Flatwoven wool","rugEdge"]:
 		if part(label):part(label).hide()

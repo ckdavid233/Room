@@ -7,6 +7,9 @@ uniform bool has_scan=false;
 uniform bool has_normal=false;
 uniform sampler2D scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D scan_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_trail_scan=false;
+uniform sampler2D trail_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D trail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 ground_pos;
 varying vec3 ground_n;
 
@@ -28,11 +31,15 @@ void fragment(){
 	vec3 p=ground_pos;
 	vec3 n=normalize(ground_n);
 	vec3 raw=pow(max(COLOR.rgb,vec3(0.)),vec3(1.95));
-	float speck=hash(floor(p*157.));
+	// Fade subpixel procedural noise instead of letting it crawl when walking.
+	float footprint=max(length(dFdx(p)),length(dFdy(p)))*157.;
+	float speck=mix(.5,hash(floor(p*157.)),1.-smoothstep(.33,1.35,footprint));
 	float clumps=sin(p.x*3.87+p.z*4.21)*sin(p.z*3.38-p.x*2.31);
 	vec3 color=tint.rgb*(.69+.32*speck+.13*clumps);
 	float dry=.88;
 	if(style==0){
+		vec3 soil_normal=vec3(.5,.5,1.);
+		float normal_depth=0.;
 		vec3 mud=vec3(.34,.29,.23);
 		vec3 moss=vec3(.22,.32,.095);
 		float patches=clamp((COLOR.g-.43)*2.0+clumps*.13,0.,.83);
@@ -41,11 +48,26 @@ void fragment(){
 			vec3 photo=texture(scan,UV).rgb;
 			color*=mix(vec3(.27),photo*1.92,.61)*1.82;
 			if(has_normal){
-				NORMAL_MAP=texture(scan_normal,UV).rgb;
-				NORMAL_MAP_DEPTH=.62;
+				soil_normal=texture(scan_normal,UV).rgb;
+				normal_depth=.62;
 			}
 		}
 		dry=clamp(COLOR.a,.56,.98);
+		if(has_trail_scan){
+			vec2 scan_uv=UV*1.34+vec2(.17,-.19);
+			float edge_noise=.49+.22*sin(p.x*7.5+p.z*4.9)*sin(p.z*7.3-p.x*5.1);
+			float trail=smoothstep(.16,.76,COLOR.b+(edge_noise-.5)*.23)*.86;
+			vec4 scanned=texture(trail_scan,scan_uv);
+			// Brown needles and granular compacted soil, not a uniformly bright stripe.
+			vec3 compacted=scanned.rgb*vec3(.71,.75,.72);
+			color=mix(color,compacted,trail);
+			vec3 alternate=texture(trail_normal,scan_uv).rgb;
+			soil_normal=mix(soil_normal,alternate,trail);
+			normal_depth=mix(normal_depth,.37,trail);
+			dry=mix(dry,clamp(scanned.a,.70,.99),trail);
+		}
+		NORMAL_MAP=soil_normal;
+		NORMAL_MAP_DEPTH=normal_depth;
 	}else if(style==1){
 		float cleavage=sin(p.y*25.8+p.x*3.1+sin(p.z*2.1)*.69);
 		float seams=smoothstep(.79,.968,cleavage);

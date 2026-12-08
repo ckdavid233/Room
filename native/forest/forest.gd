@@ -22,6 +22,7 @@ var roof:ShaderMaterial
 var leaf:ShaderMaterial
 var needles:ShaderMaterial
 var scanned_needle_cards:=0
+var exit_gateway:Node3D
 var water:ShaderMaterial
 var floor_mesh:MeshInstance3D
 var stream_mesh:MeshInstance3D
@@ -94,6 +95,13 @@ func surface(style:int,color:Color) -> ShaderMaterial:
 			if ResourceLoader.exists(norm):
 				m.set_shader_parameter("has_normal",true)
 				m.set_shader_parameter("scan_normal",load(norm))
+	if style==0:
+		var trail_material := "res://forest/trail_scan.webp"
+		var trail_normal := "res://forest/trail_normal.webp"
+		if ResourceLoader.exists(trail_material) and ResourceLoader.exists(trail_normal):
+			m.set_shader_parameter("has_trail_scan",true)
+			m.set_shader_parameter("trail_scan",load(trail_material))
+			m.set_shader_parameter("trail_normal",load(trail_normal))
 	return m
 
 func channel(z:float) -> float:
@@ -117,10 +125,12 @@ func terrain_y(x:float,z:float) -> float:
 func ground_tone(x:float,z:float) -> Color:
 	var bank:=clampf((absf(x-channel(z))-half_channel(z))*.77,0.,1.)
 	var muddy:=.5+.5*noise.get_noise_2d(x*.81-8.,z*.71)
-	var path:=1.-smoothstep(.30,.98,absf(x-(2.+sin(z*.61)*.42)))
-	path*=smoothstep(-5.,-1.,z)
+	# Blue carries the packed footpath weight; alpha describes bank dryness.
+	var trail_axis:=2.0+sin(z*.61)*.42+.27*sin(z*.27+.5)
+	var path:=1.-smoothstep(.26,1.13,absf(x-trail_axis)+.18*(muddy-.45))
+	path*=smoothstep(-3.8,.6,z)*bank
 	var moss:=bank*(1.-path*.94)*smoothstep(.16,.76,muddy)
-	return Color(.49+.20*bank,.43+.37*moss,.31+.24*moss,.63+.35*bank)
+	return Color(.49+.20*bank,.43+.37*moss,path,.63+.35*bank)
 
 func ground() -> void:
 	var st:=SurfaceTool.new()
@@ -591,7 +601,7 @@ func distant_woodland() -> void:
 				var t:=Vector3(b.x,distant_y(b.x,a.y)-.034,a.y)
 				var u:=Vector3(b.x,distant_y(b.x,b.y)-.034,b.y)
 				var v:=Vector3(a.x,distant_y(a.x,b.y)-.034,b.y)
-				var tone:=Color(.60,rng.randf_range(.60,.77),.45,.97)
+				var tone:=Color(.60,rng.randf_range(.60,.77),0.,.97)
 				tri(far_soil,s,t,u,tone,a*.34,Vector2(b.x,a.y)*.34,b*.34)
 				tri(far_soil,s,u,v,tone,a*.34,b*.34,Vector2(a.x,b.y)*.34)
 	for i in 39:
@@ -629,20 +639,12 @@ func boundaries() -> void:
 
 func make_exit() -> void:
 	var p:=EXIT-ORIGIN
-	cuboid(woods,p+Vector3(0,-.35,.02),Vector3(.14,1.53,.14),Color("#b39c75"))
-	cuboid(roof,p,Vector3(.72,.30,.055),Color("#c6a87f"))
 	block(p,Vector3(.82,.45,.24),"forest_exit")
-	var label_:=Label3D.new()
-	label_.text="返回栖间"
-	label_.font_size=58
-	label_.pixel_size=.0020
-	label_.outline_size=3
-	label_.modulate=Color("#ecdec3")
-	label_.outline_modulate=Color("#4b3325")
-	add_child(label_)
-	label_.position=p+Vector3(0,.006,-.035)
-	label_.rotation.y=PI
-
+	exit_gateway=preload("res://forest/forest_gateway.gd").new()
+	exit_gateway.name="ForestReturnLight"
+	exit_gateway.position=p
+	exit_gateway.rotation.y=-PI*.5
+	add_child(exit_gateway)
 
 func lighting() -> void:
 	view_environment=Environment.new()
@@ -652,7 +654,7 @@ func lighting() -> void:
 	dome.sky_top_color=Color("#839a9e")
 	dome.sky_horizon_color=Color("#cfd5bc")
 	dome.ground_bottom_color=Color("#435343")
-	dome.ground_horizon_color=Color("#bac4ac")
+	dome.ground_horizon_color=dome.sky_horizon_color
 	dome.sun_angle_max=13.
 	sky.sky_material=dome
 	sky.radiance_size=Sky.RADIANCE_SIZE_128

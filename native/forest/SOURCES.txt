@@ -15,3 +15,15 @@ Dimitrios Savva (photography); Dario Barresi (processing). CC0 1.0 Universal.
 
 Poly Haven – Rock Moss Set 01 https://polyhaven.com/a/rock_moss_set_01
 Kless Gyzen. CC0 1.0 Universal. Selected rocks from official 1K glTF.
+
+
+Poly Haven - Forest Ground 03 https://polyhaven.com/a/forrest_ground_03
+Rob Tuytel. CC0 1.0 Universal https://polyhaven.com/license
+Used the 1K diffuse, roughness (packed into diffuse alpha) and OpenGL normal.
+Official JPG inputs and digests are recorded in tools/pack_forest_trail.py.
+
+
+Poly Haven - Rock 01 https://polyhaven.com/a/rock_01
+Rob Tuytel. CC0 1.0 Universal https://polyhaven.com/license
+Diffuse and OpenGL normal, repacked as 512px WebP for the trail-light stone.
+Official inputs and checksums are recorded in tools/pack_gateway_stone.py.

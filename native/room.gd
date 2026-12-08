@@ -583,15 +583,18 @@ func setup_collisions() -> void:
 
 func setup_computer() -> void:
 	add_child(screen_view)
-	screen_view.size=Vector2i(960,540)
+	screen_view.size=monitor_focus.IDLE_PIXELS
+	screen_view.size_2d_override=monitor_focus.LOGICAL_CANVAS
+	screen_view.size_2d_override_stretch=true
 	screen_view.disable_3d=true
 	screen_view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	terminal.size=Vector2(monitor_focus.LOGICAL_CANVAS)
 	screen_view.add_child(terminal)
-	terminal.size=Vector2(960,540)
 	screen=room_model.find_child(meta.screen,true,false)
 	var m:=StandardMaterial3D.new()
 	m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_texture=screen_view.get_texture()
+	m.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	m.uv1_scale=Vector3(1,-1,1)
 	m.uv1_offset=Vector3(0,1,0)
 	m.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -719,6 +722,7 @@ func set_mode(value:String) -> void:
 	if linen.grabbed>=0:linen.release(false)
 	var was_photo:=mode=="photo"
 	mode=value
+	monitor_focus.sync_mode(mode)
 	view_motion.reset()
 	finish_resolve.invalidate()
 	if was_photo or mode=="photo":
@@ -1192,13 +1196,13 @@ func enter_computer() -> void:
 	camera.position=vec(meta.screenView.position)
 	camera.look_at(vec(meta.screenView.lookAt))
 	camera.fov=49
-	screen_view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	monitor_focus.assign_pixels(monitor_focus.DESK_PIXELS)
 	terminal.enter()
 
 func leave_computer() -> void:
 	if monitor_focus.focused:monitor_focus.enable(false)
 	terminal.exit_terminal()
-	screen_view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	monitor_focus.assign_pixels(monitor_focus.IDLE_PIXELS)
 	camera.transform=pause_pose
 	camera.fov=64
 	set_mode("play")
@@ -1214,7 +1218,7 @@ func monitor_uv(point:Vector2) -> Vector2:
 	if absf(dir.z)<.0001:return Vector2(-1,-1)
 	var t:float=(center.z-camera.position.z)/dir.z
 	var local:=camera.position+dir*t-center
-	return Vector2(local.x/.841+.5,.5-local.y/.4730625)
+	return Vector2(local.x/monitor_focus.GLASS_SIZE.x+.5,.5-local.y/monitor_focus.GLASS_SIZE.y)
 
 func sleep_to(next:int,minute_override:=-1) -> void:
 	if bed_rest.active:bed_rest.leave(true)

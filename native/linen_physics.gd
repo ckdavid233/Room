@@ -20,6 +20,9 @@ var compliance:=PackedFloat32Array()
 var lengths:=PackedFloat32Array()
 var multiplier:=PackedFloat32Array()
 var inv_mass:=PackedFloat32Array()
+var cells:=PackedInt32Array()
+var cell_axes:=PackedVector3Array()
+var cell_floors:=PackedFloat32Array()
 var grabbed:=-1
 var target:=Vector3.ZERO
 var origin:=Vector3.ZERO
@@ -62,6 +65,12 @@ func setup(game) -> void:
 					edge_a.append(a)
 					edge_b.append(z*cols+x)
 					compliance.append(entry[2])
+	for v in rows-1:
+		for u in cols-1:
+			var a:=v*cols+u
+			cells.append_array(PackedInt32Array([a,a+1,a+cols,a+cols,a+1,a+cols+1]))
+	cell_axes.resize(cells.size()/3)
+	cell_floors.resize(cells.size()/3)
 	multiplier.resize(edge_a.size())
 	lengths.resize(edge_a.size())
 	ready_rig=true
@@ -87,6 +96,12 @@ func sync_rest() -> void:
 	rest.resize(loose.size())
 	for i in loose.size():rest[i]=loose[i].lerp(made[i],current_pose)
 	for i in edge_a.size():lengths[i]=rest[edge_a[i]].distance_to(rest[edge_b[i]])
+	for i in cell_axes.size():
+		var j:=i*3
+		var a:=rest[cells[j]]
+		var cross:=(rest[cells[j+1]]-a).cross(rest[cells[j+2]]-a)
+		cell_axes[i]=cross.normalized()
+		cell_floors[i]=cross.length()*.14
 
 func reset(clear_save:=true) -> void:
 	if not ready_rig:return
@@ -268,6 +283,43 @@ func mattress(p:Vector3) -> float:
 	var edge:=maxf(side,end)
 	return .657-.37*smoothstep(-.008,.115,edge)
 
+# A distance-only cage can compress a cell through itself when the picked
+# corner moves nearly parallel to the mattress. The duvet, piping and throw
+# then shear in opposite directions around the crease. Preserve a little of
+# the authored signed area, leaving room for folds and compressible cloth.
+func prevent_inverted_cells() -> void:
+	for i in cell_axes.size():
+		if cell_floors[i]<.00001:continue
+		var j:=i*3
+		var a:=cells[j]
+		var b:=cells[j+1]
+		var c:=cells[j+2]
+		var n:=cell_axes[i]
+		var ab:=points[b]-points[a]
+		var ac:=points[c]-points[a]
+		var missing:=cell_floors[i]-n.dot(ab.cross(ac))
+		if missing<=0.:continue
+		var gb:=ac.cross(n)
+		var gc:=n.cross(ab)
+		var ga:=-gb-gc
+		var wa:=.032 if a==grabbed else inv_mass[a]
+		var wb:=.032 if b==grabbed else inv_mass[b]
+		var wc:=.032 if c==grabbed else inv_mass[c]
+		var correction:=missing/maxf(.000001,wa*ga.length_squared()+wb*gb.length_squared()+wc*gc.length_squared())
+		points[a]+=(ga*(correction*wa)).limit_length(.06)
+		points[b]+=(gb*(correction*wb)).limit_length(.06)
+		points[c]+=(gc*(correction*wc)).limit_length(.06)
+
+func inverted_cells() -> int:
+	var count:=0
+	for i in cell_axes.size():
+		if cell_floors[i]<.00001:continue
+		var j:=i*3
+		var a:=points[cells[j]]
+		if cell_axes[i].dot((points[cells[j+1]]-a).cross(points[cells[j+2]]-a))<0.:
+			count+=1
+	return count
+
 func _physics_process(delta:float) -> void:
 	if making:
 		follow_making()
@@ -306,6 +358,7 @@ func _physics_process(delta:float) -> void:
 			points[a]-=step*wa
 			points[b]+=step*wb
 			if iteration==4:max_stretch=maxf(max_stretch,absf(len-lengths[e]))
+		prevent_inverted_cells()
 		for i in points.size():
 			var p:=points[i]
 			var surface:=mattress(p)+.003

@@ -32,7 +32,19 @@ func run(tester,room) -> void:
 	var pin:float=room.hands.hand.get_blend_shape_value(room.hands.pinch_index)
 	print("QA CLOTH CONTACT metres=",room.hands.contact_distance," pose=",room.hands.grip_kind," strength=",pin)
 	tester.check(room.hands.visible and room.hands.upper!=null and pin>.75 and room.hands.contact_error<.04,"first-person wrist and articulated elbow follow the grasp")
+	var flipped:int=linen.inverted_cells()
+	print("QA CLOTH CREASE inversions=",flipped," stretch=",linen.max_stretch)
+	tester.check(flipped==0,"a real drag retains the surface winding of the whole duvet")
 	await tester.shot("14-pulling-the-duvet")
+	# Pull across the near hem as well as upwards. This is the pose which can
+	# push the cloth into itself while the grab point remains in reach.
+	e=e.duplicate()
+	e.relative=Vector2(-236,102)
+	Input.parse_input_event(e)
+	await room.get_tree().create_timer(.35).timeout
+	print("QA CLOTH SIDEWAYS inversions=",linen.inverted_cells()," stretch=",linen.max_stretch)
+	tester.check(linen.inverted_cells()==0,"oblique dragging does not invert the overlapped cloth layers")
+	await tester.shot("14b-pulling-across-the-duvet")
 	grip=grip.duplicate()
 	grip.pressed=false
 	Input.parse_input_event(grip)
